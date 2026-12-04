@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Deck.h"
+#include "DubSiren.h"
 #include "IAudioEngine.h"
 #include "MasterLimiter.h"
 
@@ -59,6 +60,7 @@ private:
     std::atomic<float> cross_{0.5f};  // 0 = deck A, 1 = deck B
     std::atomic<float> master_{0.9f};
     MasterLimiter limiter_;
+    DubSiren dub_; // master voice, independent of deck A
     std::atomic<float> limiterReduction_{1.0f};   // published to UI
     std::atomic<bool> syncedA_{false};
     std::atomic<bool> syncedB_{false};

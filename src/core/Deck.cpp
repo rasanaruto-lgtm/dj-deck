@@ -85,7 +85,7 @@ const ScratchPoint kFlareGain[] = {{0.00, 1.0}, {0.28, 1.0}, {0.31, 0.0}};
 Deck::Deck(double sampleRate) : sr_(sampleRate) {
     stretcher_.configure(static_cast<int>(sr_));
     crossBuf_.resize(8192 * 2);
-    dub_.configure(sr_);
+    scratchBuf_.resize(8192 * 2);
 }
 
 Deck::~Deck() {
@@ -470,7 +470,6 @@ void Deck::process(float* out, int frames) {
         fadeInFrames_ = 0;
         scratchSnap_ = false;
         std::fill(out, out + frames * 2, 0.0f);
-        mixDub(out, frames);
         return;
     }
 
@@ -500,8 +499,14 @@ void Deck::process(float* out, int frames) {
 
     // An active gesture reads around the nominal playhead and always returns to
     // it; `position_` keeps advancing at the normal rate underneath.
+    bool scratchPost = false;
     if (scratchRun_) {
-        written = renderScratch(samples, fc, out, frames, rate);
+        if (scratchBuf_.size() >= static_cast<size_t>(frames) * 2) {
+            written = renderScratch(samples, fc, scratchBuf_.data(), frames, rate);
+            scratchPost = true;
+        } else {
+            written = renderScratch(samples, fc, out, frames, rate);
+        }
         if (!scratchRun_) {
             // Hand back to the normal path at exactly the nominal position. A
             // stretched deck re-primes its stretcher with the usual crossfade.
@@ -509,6 +514,11 @@ void Deck::process(float* out, int frames) {
             stretcher_.reset(position_.load(std::memory_order_relaxed));
         }
     }
+
+    // The scratch replaces the track for its frames; keep that region silent
+    // through the EQ/filter stage, then drop the scratch in afterwards.
+    if (scratchPost && written > 0)
+        std::fill(out, out + written * 2, 0.0f);
 
     const int rem = frames - written;
     if (rem > 0) {
@@ -592,14 +602,17 @@ void Deck::process(float* out, int frames) {
     }
     smoothGain_ = g;
 
-    mixDub(out, frames);
+    // Scratch is post-EQ/filter: it stays clear when the track is filtered.
+    // The deck volume/crossfader still apply.
+    if (scratchPost && written > 0) {
+        const float gs = smoothGain_;
+        for (int i = 0; i < written; ++i) {
+            out[i * 2]     = scratchBuf_[i * 2]     * gs;
+            out[i * 2 + 1] = scratchBuf_[i * 2 + 1] * gs;
+        }
+    }
 
     if (ended) playing_.store(false);
-}
-
-void Deck::mixDub(float* out, int frames) {
-    if (!dubEnabled_) return;
-    dub_.process(out, frames, volume_.load(std::memory_order_relaxed));
 }
 
 void Deck::togglePlay() {
@@ -736,8 +749,6 @@ DeckSnapshot Deck::snapshot() const {
     s.filter   = filter_.load();
     s.scratching = scratchOn_.load();
     s.scratchDir = scratchDirNow_.load();
-    s.dubActive = dubEnabled_ && dub_.sounding();
-    s.dubDir = dubEnabled_ ? dub_.liveDir() : -1;
     return s;
 }
 

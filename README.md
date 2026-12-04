@@ -23,10 +23,10 @@ packaged, armhf is untested (see [Building](#building)).
   flick fires a short, BPM-synced scratch, with a different motion per direction.
   The gesture reads around the playhead and cuts back to it, so the track stays
   exactly in time.
-- **Dub siren** (deck A): a classic dub siren with a sine LFO pitch wobble, warm
-  low-pass, tape echo and stereo reverb. Hold the stick to sweep pitch or LFO
-  speed; hold length and flick strength shape it. See
-  [Controls](#controls).
+- **Dub siren** (master voice, controlled from deck A's pad): a classic dub
+  siren with a sine LFO pitch wobble, warm low-pass, tape echo and a high-passed stereo reverb.
+  Hold the stick to sweep pitch or LFO speed; hold length and flick
+  strength shape it. See [Controls](#controls).
 - **CUE** audition, **PLAY**, **SYNC** with octave folding (e.g. 70 -> 140 to
   match the other deck), and a recursive **track browser**.
 - Zero-latency **three-band master limiter** with a level meter that turns red
@@ -128,7 +128,9 @@ press **L3** to arm it. Hold the stick:
 
 The stick deflection (flick strength) sets the wobble depth and how fast the
 held parameter moves. Release to gate it off; the tape echo and reverb tail ring
-out. Deck B's equivalent block is still free.
+out. The siren is a master voice: the deck A fader and crossfader do not affect
+it, only master gain and the limiter do. Deck B's equivalent block is still
+free.
 
 **Alt mode:** hold **START** and tap **L1/R1** to raise deck A/B BPM by 1, or
 **L2/R2** to lower it by 1. A manual trim disengages tempo sync on that deck.
@@ -242,12 +244,15 @@ The scratch pad bypasses the stretcher while a gesture runs: it reads
 `nominal + offset(t)` with linear interpolation, where `offset` is a keyframed
 time-map (smoothstep between control points) multiplied by a volume curve for
 crossfader cuts. It fades and cuts back to the live playhead at the end, so the
-track lands exactly where it would have.
+track lands exactly where it would have. The scratch is mixed **after** the
+deck EQ/filter stage, so filtering the track does not dull it; the deck volume
+fader and crossfader still apply.
 
-The dub siren is a separate voice generated in `DubSiren` and mixed into deck
-A's output after its gain, so the deck volume fader and the crossfader apply to
-it. It keeps running while deck A is paused, so you can play it over silence or
-over the other deck.
+The dub siren is a separate voice generated in `DubSiren` and mixed on the
+master bus, independent of deck A's fader and the crossfader. Master gain and
+the limiter still apply. Its reverb send and echo send are high-passed so the
+tail stays clear of low-end mud. The DUB pad is on deck A for now, and the siren keeps
+playing even if deck A is paused or empty.
 
 ### Tempo / sync
 

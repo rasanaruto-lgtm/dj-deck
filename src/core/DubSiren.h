@@ -43,7 +43,7 @@ private:
         size_t idx = 0;
         float store = 0.0f;
         float feedback = 0.82f;
-        float damp = 0.25f;
+        float damp = 0.18f;
         void setSize(int n) {
             buf.assign(n > 0 ? n : 1, 0.0f);
             idx = 0;
@@ -96,11 +96,15 @@ private:
     double freq_ = 220.0;      // glided base frequency
     double lfoRate_ = 3.0;     // glided LFO rate
     double lp1_ = 0.0, lp2_ = 0.0;
+    float revHpX_ = 0.0f, revHpY_ = 0.0f; // high-pass on the reverb send
+    float revOutHpXl_ = 0.0f, revOutHpYl_ = 0.0f; // high-pass on the wet output
+    float revOutHpXr_ = 0.0f, revOutHpYr_ = 0.0f;
 
     // tape echo
     std::vector<float> echo_;
     size_t echoWrite_ = 0;
     double echoLp_ = 0.0;
+    float echoHpX_ = 0.0f, echoHpY_ = 0.0f; // high-pass on the echo send
 
     // reverb
     Comb combL_[4], combR_[4];

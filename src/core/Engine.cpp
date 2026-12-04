@@ -14,7 +14,7 @@ Engine::Engine(const AudioFormat& fmt)
     tmpA_.resize(kMaxBlock * 2);
     tmpB_.resize(kMaxBlock * 2);
     limiter_.configure(fmt.sampleRate);
-    a_.setDubEnabled(true); // dub siren lives on deck A for now
+    dub_.configure(fmt.sampleRate);
 }
 
 Deck& Engine::deckRef(int index) { return index == 0 ? a_ : b_; }
@@ -32,13 +32,21 @@ void Engine::renderMaster(float* out, int frames) {
     const float gB = std::sin(c * 0.5f * static_cast<float>(kPi));
     const float m  = master_.load();
 
-    // Mix both decks into the output buffer, then run the zero-latency
-    // three-band limiter: per-band control avoids bass pumping, and the final
-    // stage guarantees no sample leaves above 0 dBFS.
+    // Mix both decks, then add the dub siren on the master bus. The siren is
+    // independent of deck A's fader and the crossfader; master gain and the
+    // limiter still apply.
     for (int i = 0; i < frames; ++i) {
-        out[i * 2]     = (tmpA_[i * 2]     * gA + tmpB_[i * 2]     * gB) * m;
-        out[i * 2 + 1] = (tmpA_[i * 2 + 1] * gA + tmpB_[i * 2 + 1] * gB) * m;
+        out[i * 2]     = tmpA_[i * 2]     * gA + tmpB_[i * 2]     * gB;
+        out[i * 2 + 1] = tmpA_[i * 2 + 1] * gA + tmpB_[i * 2 + 1] * gB;
     }
+    dub_.process(out, frames, 1.0f);
+    for (int i = 0; i < frames; ++i) {
+        out[i * 2]     *= m;
+        out[i * 2 + 1] *= m;
+    }
+
+    // Zero-latency three-band limiter: per-band control avoids bass pumping,
+    // and the final stage guarantees no sample leaves above 0 dBFS.
     float reduction = 1.0f;
     limiter_.process(out, frames, reduction);
     limiterReduction_.store(reduction);
@@ -68,9 +76,15 @@ void Engine::cueRelease(int deck) { deckRef(deck).cueRelease(); }
 void Engine::nudge(int deck, int dir) { deckRef(deck).setNudge(dir); }
 void Engine::scratch(int deck, int dir) { deckRef(deck).triggerScratch(dir); }
 void Engine::dubSiren(int deck, int dir, float intensity) {
-    deckRef(deck).dubSiren(dir, intensity);
+    if (deck != 0) return; // one master dub siren for now
+    dub_.setGate(true);
+    dub_.setDirection(dir);
+    dub_.setIntensity(intensity);
 }
-void Engine::dubSirenRelease(int deck) { deckRef(deck).dubSirenRelease(); }
+void Engine::dubSirenRelease(int deck) {
+    if (deck != 0) return;
+    dub_.setGate(false);
+}
 void Engine::setVolume(int deck, float v) { deckRef(deck).setVolume(v); }
 void Engine::setTempo(int deck, double tempo) { deckRef(deck).setTempo(tempo); }
 void Engine::setEq(int deck, int band, float db) { deckRef(deck).setEq(band, db); }
@@ -109,6 +123,10 @@ void Engine::setSynced(int deck, bool on) {
 DeckSnapshot Engine::deck(int index) const {
     DeckSnapshot s = deckRef(index).snapshot();
     s.synced = (index == 0 ? syncedA_ : syncedB_).load();
+    if (index == 0) {
+        s.dubActive = dub_.sounding();
+        s.dubDir = dub_.liveDir();
+    }
     return s;
 }
 

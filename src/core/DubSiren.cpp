@@ -40,7 +40,11 @@ void DubSiren::reset() {
     freq_ = 220.0;
     lfoRate_ = 3.0;
     lp1_ = lp2_ = 0.0;
+    revHpX_ = revHpY_ = 0.0f;
+    revOutHpXl_ = revOutHpYl_ = 0.0f;
+    revOutHpXr_ = revOutHpYr_ = 0.0f;
     echoLp_ = 0.0;
+    echoHpX_ = echoHpY_ = 0.0f;
     echoWrite_ = 0;
     std::fill(echo_.begin(), echo_.end(), 0.0f);
 
@@ -55,7 +59,7 @@ void DubSiren::reset() {
 }
 
 void DubSiren::processReverb(float in, float& outL, float& outR) {
-    const float x = in * 0.35f;
+    const float x = in * 0.25f;
     float l = 0.0f, r = 0.0f;
     for (int i = 0; i < 4; ++i) {
         l += combL_[i].process(x);
@@ -65,8 +69,8 @@ void DubSiren::processReverb(float in, float& outL, float& outR) {
         l = apL_[i].process(l);
         r = apR_[i].process(r);
     }
-    outL = l * 0.28f;
-    outR = r * 0.28f;
+    outL = l * 0.22f;
+    outR = r * 0.22f;
 }
 
 void DubSiren::process(float* out, int frames, float gain) {
@@ -107,6 +111,9 @@ void DubSiren::process(float* out, int frames, float gain) {
     const double atk = 1.0 - std::exp(-1.0 / (0.006 * sr_));
     const double rel = std::exp(-1.0 / (0.120 * sr_));
     const double lpC = 1.0 - std::exp(-2.0 * kPi * 1800.0 / sr_);
+    const float revHpA = static_cast<float>(std::exp(-2.0 * kPi * 250.0 / sr_));
+    const float revOutHpA = static_cast<float>(std::exp(-2.0 * kPi * 300.0 / sr_));
+    const float echoHpA = static_cast<float>(std::exp(-2.0 * kPi * 220.0 / sr_));
     const double inc = 1.0 / sr_;
 
     for (int i = 0; i < frames; ++i) {
@@ -138,20 +145,42 @@ void DubSiren::process(float* out, int frames, float gain) {
         lp2_ += lpC * (lp1_ - lp2_);
         float sig = static_cast<float>(lp2_);
 
-        // Tape echo.
+        // Tape echo. The echo send is high-passed so the repeats do not keep
+        // piling low end under the reverb tail.
+        const float echoIn = echoHpA * (echoHpY_ + sig - echoHpX_);
+        echoHpX_ = sig;
+        echoHpY_ = echoIn;
+
         const float ed = echo_[echoWrite_];
-        float write = sig + ed * 0.42f;
+        float write = echoIn + ed * 0.38f;
         if (write > 1.5f) write = 1.5f;
         if (write < -1.5f) write = -1.5f;
         echo_[echoWrite_] = write;
         if (++echoWrite_ >= echo_.size()) echoWrite_ = 0;
 
-        const float pre = sig + ed * 0.30f;
-        float rl = 0.0f, rr = 0.0f;
-        processReverb(pre, rl, rr);
+        const float pre = sig + ed * 0.22f;
 
-        const float l = (pre * 0.55f + rl * 0.65f) * 0.22f * gain;
-        const float r = (pre * 0.55f + rr * 0.65f) * 0.22f * gain;
+        // High-pass the reverb send so the tail does not build up low-end mud.
+        const float hp = revHpA * (revHpY_ + pre - revHpX_);
+        revHpX_ = pre;
+        revHpY_ = hp;
+
+        float rl = 0.0f, rr = 0.0f;
+        processReverb(hp, rl, rr);
+
+        // Second high-pass on the wet output: keeps the reverb wash from
+        // building low-end mud under the siren.
+        const float wl = revOutHpA * (revOutHpYl_ + rl - revOutHpXl_);
+        revOutHpXl_ = rl;
+        revOutHpYl_ = wl;
+        rl = wl;
+        const float wr = revOutHpA * (revOutHpYr_ + rr - revOutHpXr_);
+        revOutHpXr_ = rr;
+        revOutHpYr_ = wr;
+        rr = wr;
+
+        const float l = (pre * 1.00f + rl * 0.33f) * 0.32f * gain;
+        const float r = (pre * 1.00f + rr * 0.33f) * 0.32f * gain;
         out[i * 2]     += l;
         out[i * 2 + 1] += r;
     }

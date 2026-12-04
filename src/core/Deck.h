@@ -9,7 +9,6 @@
 
 #include "AudioFormat.h"
 #include "BeatGrid.h"
-#include "DubSiren.h"
 #include "Equalizer.h"
 #include "TimeStretcher.h"
 
@@ -54,20 +53,6 @@ public:
     // returns to it, so playback stays perfectly in time afterwards.
     void triggerScratch(int dir);
 
-    // Dub siren (deck A only). dir = 0 up, 1 down, 2 left, 3 right.
-    // Call repeatedly while the stick is held; release when centred.
-    void setDubEnabled(bool on) { dubEnabled_ = on; if (!on) dub_.reset(); }
-    void dubSiren(int dir, float intensity) {
-        if (!dubEnabled_) return;
-        dub_.setGate(true);
-        dub_.setDirection(dir);
-        dub_.setIntensity(intensity);
-    }
-    void dubSirenRelease() {
-        if (!dubEnabled_) return;
-        dub_.setGate(false);
-    }
-
     // Snapshot (one mutex acquisition for all locked fields).
     DeckSnapshot snapshot() const;
 
@@ -105,7 +90,6 @@ private:
     int  renderScratch(const std::vector<float>& samples, long long frameCount,
                        float* out, int frames, double rate);
     void beginScratch(int dir, double rate);
-    void mixDub(float* out, int frames);
 
     double sr_;
 
@@ -158,13 +142,12 @@ private:
     float  scratchLpR_ = 0.0f;
 
     Equalizer eq_;
-    DubSiren dub_;
-    bool dubEnabled_ = false;
     bool eqWasNeutral_ = true;
     float smoothGain_ = 0.0f;
     double rateSmooth_ = 1.0;   // audio-thread tempo glide (sync = smooth)
     TimeStretcher stretcher_;
     std::vector<float> crossBuf_; // direct-path scratch for stretcher hand-off
+    std::vector<float> scratchBuf_; // scratch is mixed after EQ/filter
     bool stretching_ = false;   // true while using the WSOLA stretch path
     double scrubHold_ = 0.0;    // seconds of held scrub (accelerates)
 
