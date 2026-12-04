@@ -129,11 +129,13 @@ private:
     bool   scratchRun_ = false;
     int    scratchDirRun_ = 0;
     double scratchT_ = 0.0;      // seconds elapsed in the gesture
-    double scratchDur_ = 0.0;    // gesture length (one beat)
+    double scratchDur_ = 0.0;    // gesture length (two beats)
     double scratchCycles_ = 1.0; // forward/back cycles
     double scratchSign_ = 1.0;   // +1 forward-first, -1 backward-first
     double scratchK_ = 2.2;      // peak rate modulation (scratch depth)
     double scratchAmp_ = 0.2;    // keyframed gesture excursion (seconds)
+    float  scratchLpL_ = 0.0f;   // one-pole low-pass state while scratching
+    float  scratchLpR_ = 0.0f;
 
     Equalizer eq_;
     bool eqWasNeutral_ = true;

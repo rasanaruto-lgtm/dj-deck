@@ -64,27 +64,26 @@ double scratchEnv(const ScratchPoint* k, int n, double p) {
     return k[n - 1].v;
 }
 
-// Baby: a small hand backswing, then one smooth forward-back, fader open.
-const ScratchPoint kBabyDisp[] = {{0.00, 0.0}, {0.07, -0.15}, {0.47, 1.0},
-                                   {0.78, 0.0}, {1.00, 0.0}};
+// Baby: a small hand backswing, then a slow forward and a quicker back, fader
+// open. The long forward stroke keeps the pitch rise gentle.
+const ScratchPoint kBabyDisp[] = {{0.00, 0.0}, {0.05, -0.08}, {0.60, 1.0},
+                                   {0.86, 0.0}, {1.00, 0.0}};
 const ScratchPoint kBabyGain[] = {{0.00, 1.0}, {1.00, 1.0}};
 
-// Chirp: push forward with the fader open, pull back cut. The backstroke is cut
-// early in the beat and the fader reopens for the tail, so the gesture never
-// leaves a dead gap at the end.
-const ScratchPoint kChirpDisp[] = {{0.00, 0.0}, {0.34, 1.0}, {0.52, 0.0}, {1.00, 0.0}};
-const ScratchPoint kChirpGain[] = {{0.00, 1.0}, {0.32, 1.0}, {0.36, 0.0},
-                                    {0.50, 0.0}, {0.56, 1.0}, {1.00, 1.0}};
+// Chirp: slow push forward with the fader open, quick cut backstroke, then
+// released to normal playback well before the end.
+const ScratchPoint kChirpDisp[] = {{0.00, 0.0}, {0.50, 1.0}, {0.70, 0.0}, {1.00, 0.0}};
+const ScratchPoint kChirpGain[] = {{0.00, 1.0}, {0.46, 1.0}, {0.50, 0.0},
+                                    {0.72, 0.0}, {0.80, 1.0}, {1.00, 1.0}};
 
 // Flare: two forward pushes on the beat and the "and", backstrokes chopped,
-// then released back to normal playback well before the next beat so it sits
-// in time instead of dragging off the grid.
-const ScratchPoint kFlareDisp[] = {{0.00, 0.0}, {0.20, 1.0}, {0.35, 0.0},
-                                    {0.50, 0.0}, {0.68, 1.0}, {0.78, 0.0},
+// then released back to normal playback before the next beat.
+const ScratchPoint kFlareDisp[] = {{0.00, 0.0}, {0.22, 1.0}, {0.38, 0.0},
+                                    {0.50, 0.0}, {0.72, 1.0}, {0.86, 0.0},
                                     {1.00, 0.0}};
-const ScratchPoint kFlareGain[] = {{0.00, 1.0}, {0.17, 1.0}, {0.21, 0.0},
-                                    {0.48, 0.0}, {0.51, 1.0}, {0.65, 1.0},
-                                    {0.69, 0.0}, {0.78, 0.0}, {0.83, 1.0},
+const ScratchPoint kFlareGain[] = {{0.00, 1.0}, {0.19, 1.0}, {0.23, 0.0},
+                                    {0.48, 0.0}, {0.51, 1.0}, {0.69, 1.0},
+                                    {0.73, 0.0}, {0.86, 0.0}, {0.92, 1.0},
                                     {1.00, 1.0}};
 } // namespace
 
@@ -257,11 +256,13 @@ void Deck::triggerScratch(int dir) {
     scratchReq_.store(dir, std::memory_order_relaxed);
 }
 
-// Configure a gesture from the current effective BPM. One beat long, modelled
-// on classic turntable techniques:
-//   0 up    = baby scratch (one smooth forward-back, fader open)
-//   1 down  = chirp (forward open, backstroke cut)
-//   2 left  = reverse baby (back first; the smooth one that already felt good)
+// Configure a gesture from the current effective BPM. Two beats long, modelled
+// on classic turntable techniques. Two beats (instead of one) gives the hand
+// time to move the same distance more slowly, which keeps the pitch rise
+// musical instead of shrill:
+//   0 up    = baby scratch (slow forward, quicker back, fader open)
+//   1 down  = chirp (slow forward open, quick backstroke cut)
+//   2 left  = reverse baby (back first)
 //   3 right = flare (two forward pushes with chopped backstrokes)
 void Deck::beginScratch(int dir) {
     if (dir < 0) dir = 0;
@@ -271,7 +272,7 @@ void Deck::beginScratch(int dir) {
     double eff = bpm_.load(std::memory_order_relaxed) *
                  tempo_.load(std::memory_order_relaxed);
     if (!(eff > 0.0)) eff = 120.0;
-    scratchDur_ = std::clamp(60.0 / eff, 0.12, 0.90); // one beat
+    scratchDur_ = std::clamp(120.0 / eff, 0.35, 1.30); // two beats
 
     switch (dir) {
         // Only the reverse baby still uses the sine loop (the user liked it);
@@ -281,10 +282,12 @@ void Deck::beginScratch(int dir) {
         case 2:  scratchCycles_ = 1.0; scratchSign_ = -1.0; break; // reverse baby
         default: scratchCycles_ = 1.0; scratchSign_ = 1.0;  break; // flare
     }
-    scratchK_ = 2.2;
-    if (dir == 3) scratchAmp_ = std::clamp(0.35 * scratchDur_, 0.09, 0.20);
-    else          scratchAmp_ = std::clamp(0.50 * scratchDur_, 0.12, 0.28);
+    scratchK_ = 1.5;
+    if (dir == 0)      scratchAmp_ = std::clamp(0.26 * scratchDur_, 0.10, 0.30);
+    else if (dir == 1) scratchAmp_ = std::clamp(0.22 * scratchDur_, 0.08, 0.26);
+    else if (dir == 3) scratchAmp_ = std::clamp(0.14 * scratchDur_, 0.06, 0.18);
     scratchT_ = 0.0;
+    scratchLpL_ = scratchLpR_ = 0.0f;
     scratchRun_ = true;
     scratchOn_.store(true, std::memory_order_relaxed);
     scratchDirNow_.store(dir, std::memory_order_relaxed);
@@ -303,6 +306,10 @@ int Deck::renderScratch(const std::vector<float>& samples, long long fc,
     const double depthSec = scratchDur_ * scratchK_ / w; // sine excursion scale
     const double maxFrame = static_cast<double>(fc - 1);
     double nominal = position_.load(std::memory_order_relaxed);
+
+    // One-pole low-pass used as vinyl damping: fast scratch reads get bright,
+    // so take the edge off without dulling the gesture.
+    const float lpA = static_cast<float>(std::exp(-2.0 * kPi * 4500.0 / sr_));
 
     int n = 0;
     while (n < frames && scratchRun_) {
@@ -342,11 +349,14 @@ int Deck::renderScratch(const std::vector<float>& samples, long long fc,
             const long long i0 = static_cast<long long>(rp);
             const double frac = rp - static_cast<double>(i0);
             const long long i1 = (i0 + 1 <= fc - 1) ? i0 + 1 : i0;
-            out[(n + i) * 2] = static_cast<float>(
-                (samples[i0 * 2] * (1.0 - frac) + samples[i1 * 2] * frac) * gain);
-            out[(n + i) * 2 + 1] = static_cast<float>(
-                (samples[i0 * 2 + 1] * (1.0 - frac) +
-                 samples[i1 * 2 + 1] * frac) * gain);
+            const float sL = static_cast<float>(
+                samples[i0 * 2] * (1.0 - frac) + samples[i1 * 2] * frac);
+            const float sR = static_cast<float>(
+                samples[i0 * 2 + 1] * (1.0 - frac) + samples[i1 * 2 + 1] * frac);
+            scratchLpL_ = lpA * scratchLpL_ + (1.0f - lpA) * sL;
+            scratchLpR_ = lpA * scratchLpR_ + (1.0f - lpA) * sR;
+            out[(n + i) * 2]     = scratchLpL_ * static_cast<float>(gain);
+            out[(n + i) * 2 + 1] = scratchLpR_ * static_cast<float>(gain);
             nominal += rate;
         }
 
