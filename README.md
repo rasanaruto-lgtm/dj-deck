@@ -96,11 +96,11 @@ In the track browser, holding **D-pad Up/Down** scrolls progressively faster.
 **Scratch pad (bottom-right block):** move the cursor onto **SCR** and press
 **L3/R3** to arm it (control mode). Flick the stick once in any direction to fire
 a scratch: **up** = baby (smooth forward-back), **down** = chirp (forward with the
-fader open, backstroke cut), **left** = reverse baby, **right** = flare (two
-forward pushes with chopped backstrokes). Each gesture is two beats at
-the current effective BPM, and because it reads around the playhead and returns
-to it, the track keeps playing exactly in time. Press **L3/R3** again to leave
-the pad.
+fader open, backstroke cut), **left** = reverse baby, **right** = flare (one
+punchy forward push with a chopped backstroke). Each gesture is two beats at
+the current effective BPM and ends with a short cut back to the live playhead,
+so there is no audible catch-up and the track keeps playing exactly in time.
+Press **L3/R3** again to leave the pad.
 
 **Alt mode:** hold **START** and tap **L1/R1** to raise deck A/B BPM by 1, or
 **L2/R2** to lower deck A/B BPM by 1. Each click is exactly 1 BPM. A manual trim

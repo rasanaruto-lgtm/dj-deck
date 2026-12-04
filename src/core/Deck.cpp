@@ -64,27 +64,22 @@ double scratchEnv(const ScratchPoint* k, int n, double p) {
     return k[n - 1].v;
 }
 
-// Baby: a small hand backswing, then a slow forward and a quicker back, fader
-// open. The long forward stroke keeps the pitch rise gentle.
-const ScratchPoint kBabyDisp[] = {{0.00, 0.0}, {0.05, -0.08}, {0.60, 1.0},
-                                   {0.86, 0.0}, {1.00, 0.0}};
+// Gestures are split into an audible scratch and a cut "snap" back to the live
+// playhead. The snap is hidden under the crossfader (the way flare's backstrokes
+// are), so there is no audible motor catch-up / pitch glide at the end.
+
+// Baby: backswing, slow forward, quick back; the return is cut.
+const ScratchPoint kBabyDisp[] = {{0.00, 0.0}, {0.05, -0.08}, {0.46, 1.0},
+                                   {0.74, -0.30}};
 const ScratchPoint kBabyGain[] = {{0.00, 1.0}, {1.00, 1.0}};
 
-// Chirp: slow push forward with the fader open, quick cut backstroke, then
-// released to normal playback well before the end.
-const ScratchPoint kChirpDisp[] = {{0.00, 0.0}, {0.50, 1.0}, {0.70, 0.0}, {1.00, 0.0}};
-const ScratchPoint kChirpGain[] = {{0.00, 1.0}, {0.46, 1.0}, {0.50, 0.0},
-                                    {0.72, 0.0}, {0.80, 1.0}, {1.00, 1.0}};
+// Chirp: one slow forward push with the fader open, then cut home.
+const ScratchPoint kChirpDisp[] = {{0.00, 0.0}, {0.48, 1.0}};
+const ScratchPoint kChirpGain[] = {{0.00, 1.0}, {0.46, 1.0}, {0.49, 0.0}};
 
-// Flare: two forward pushes on the beat and the "and", backstrokes chopped,
-// then released back to normal playback before the next beat.
-const ScratchPoint kFlareDisp[] = {{0.00, 0.0}, {0.22, 1.0}, {0.38, 0.0},
-                                    {0.50, 0.0}, {0.72, 1.0}, {0.86, 0.0},
-                                    {1.00, 0.0}};
-const ScratchPoint kFlareGain[] = {{0.00, 1.0}, {0.19, 1.0}, {0.23, 0.0},
-                                    {0.48, 0.0}, {0.51, 1.0}, {0.69, 1.0},
-                                    {0.73, 0.0}, {0.86, 0.0}, {0.92, 1.0},
-                                    {1.00, 1.0}};
+// Flare: one punchy forward push with the backstroke chopped, then cut home.
+const ScratchPoint kFlareDisp[] = {{0.00, 0.0}, {0.30, 1.0}};
+const ScratchPoint kFlareGain[] = {{0.00, 1.0}, {0.28, 1.0}, {0.31, 0.0}};
 } // namespace
 
 Deck::Deck(double sampleRate) : sr_(sampleRate) {
@@ -283,10 +278,21 @@ void Deck::beginScratch(int dir) {
         default: scratchCycles_ = 1.0; scratchSign_ = 1.0;  break; // flare
     }
     scratchK_ = 1.5;
-    if (dir == 0)      scratchAmp_ = std::clamp(0.26 * scratchDur_, 0.10, 0.30);
-    else if (dir == 1) scratchAmp_ = std::clamp(0.22 * scratchDur_, 0.08, 0.26);
-    else if (dir == 3) scratchAmp_ = std::clamp(0.14 * scratchDur_, 0.06, 0.18);
+    scratchSnap_ = true;
+    if (dir == 0) {
+        scratchAmp_ = std::clamp(0.22 * scratchDur_, 0.10, 0.28);
+        scratchReleaseP_ = 0.74; // audible forward-back, then cut home
+    } else if (dir == 1) {
+        scratchAmp_ = std::clamp(0.22 * scratchDur_, 0.08, 0.26);
+        scratchReleaseP_ = 0.50; // one forward chirp, then cut home
+    } else if (dir == 2) {
+        scratchReleaseP_ = 0.50; // the perfect reverse half, then cut home
+    } else {
+        scratchAmp_ = std::clamp(0.18 * scratchDur_, 0.08, 0.24);
+        scratchReleaseP_ = 0.36; // one flare, half the old two-push pattern
+    }
     scratchT_ = 0.0;
+    fadeInFrames_ = 0;
     scratchLpL_ = scratchLpR_ = 0.0f;
     scratchRun_ = true;
     scratchOn_.store(true, std::memory_order_relaxed);
@@ -311,9 +317,14 @@ int Deck::renderScratch(const std::vector<float>& samples, long long fc,
     // so take the edge off without dulling the gesture.
     const float lpA = static_cast<float>(std::exp(-2.0 * kPi * 4500.0 / sr_));
 
+    // Audible gesture ends at releaseP; the last few ms fade to silence and the
+    // read head is then at the live playhead (a cut, like flare's backstrokes).
+    const double relSec = scratchReleaseP_ * scratchDur_;
+    const double fadeSec = 0.008; // 8 ms cut/snap fade
+
     int n = 0;
     while (n < frames && scratchRun_) {
-        const double remain = scratchDur_ - scratchT_;
+        const double remain = relSec - scratchT_;
         if (remain <= 0.0) { scratchRun_ = false; break; }
 
         int run = frames - n;
@@ -324,7 +335,7 @@ int Deck::renderScratch(const std::vector<float>& samples, long long fc,
         for (int i = 0; i < run; ++i) {
             const double t = scratchT_ + static_cast<double>(i) / sr_;
             double p = t / scratchDur_;
-            if (p > 1.0) p = 1.0; // exact hand-off: offset is 0 at p = 1
+            if (p > 1.0) p = 1.0;
 
             double offSec;
             double gain = 1.0;
@@ -332,14 +343,20 @@ int Deck::renderScratch(const std::vector<float>& samples, long long fc,
                 // Reverse baby: keep the smooth sine loop that already felt good.
                 offSec = scratchSign_ * depthSec * (1.0 - std::cos(w * p));
             } else if (scratchDirRun_ == 0) {
-                offSec = scratchAmp_ * scratchDisp(kBabyDisp, 5, p);
+                offSec = scratchAmp_ * scratchDisp(kBabyDisp, 4, p);
                 gain = scratchEnv(kBabyGain, 2, p);
             } else if (scratchDirRun_ == 1) {
-                offSec = scratchAmp_ * scratchDisp(kChirpDisp, 4, p);
-                gain = scratchEnv(kChirpGain, 6, p);
+                offSec = scratchAmp_ * scratchDisp(kChirpDisp, 2, p);
+                gain = scratchEnv(kChirpGain, 3, p);
             } else {
-                offSec = scratchAmp_ * scratchDisp(kFlareDisp, 7, p);
-                gain = scratchEnv(kFlareGain, 10, p);
+                offSec = scratchAmp_ * scratchDisp(kFlareDisp, 2, p);
+                gain = scratchEnv(kFlareGain, 3, p);
+            }
+
+            // Fade the scratch to silence over the last few ms before the snap.
+            if (scratchSnap_ && t > relSec - fadeSec) {
+                const double e = (relSec - t) / fadeSec;
+                gain *= (e > 0.0 ? e : 0.0);
             }
 
             double rp = nominal + offSec * sr_;
@@ -362,11 +379,19 @@ int Deck::renderScratch(const std::vector<float>& samples, long long fc,
 
         scratchT_ += static_cast<double>(run) / sr_;
         n += run;
-        if (scratchT_ >= scratchDur_ - 1.0e-9) { scratchRun_ = false; break; }
+        if (scratchT_ >= relSec - 1.0e-9) { scratchRun_ = false; break; }
     }
 
     position_.store(nominal, std::memory_order_relaxed);
-    if (!scratchRun_) scratchOn_.store(false, std::memory_order_relaxed);
+    if (!scratchRun_) {
+        scratchOn_.store(false, std::memory_order_relaxed);
+        if (scratchSnap_) {
+            // Ease the live playback back in so the cut/snap is silent.
+            fadeInTotal_ = std::max(1, static_cast<int>(fadeSec * sr_));
+            fadeInFrames_ = fadeInTotal_;
+            scratchSnap_ = false;
+        }
+    }
     return n;
 }
 
@@ -395,6 +420,8 @@ void Deck::process(float* out, int frames) {
         scratchT_ = 0.0;
         scratchOn_.store(false, std::memory_order_relaxed);
         scratchReq_.store(-1, std::memory_order_relaxed);
+        fadeInFrames_ = 0;
+        scratchSnap_ = false;
     }
 
     if (resetRate_.exchange(false, std::memory_order_relaxed)) {
@@ -438,6 +465,8 @@ void Deck::process(float* out, int frames) {
         scratchT_ = 0.0;
         scratchOn_.store(false, std::memory_order_relaxed);
         scratchReq_.store(-1, std::memory_order_relaxed);
+        fadeInFrames_ = 0;
+        scratchSnap_ = false;
         std::fill(out, out + frames * 2, 0.0f);
         return;
     }
@@ -527,6 +556,18 @@ void Deck::process(float* out, int frames) {
                 position_.store(static_cast<double>(fc), std::memory_order_relaxed);
             }
         }
+    }
+
+    // After a cut/snap, ease the live playback back in so the jump is silent.
+    if (fadeInFrames_ > 0 && frames > written) {
+        const int nf = std::min(fadeInFrames_, frames - written);
+        for (int i = 0; i < nf; ++i) {
+            const float a = static_cast<float>(fadeInTotal_ - fadeInFrames_ + i + 1) /
+                            static_cast<float>(std::max(1, fadeInTotal_));
+            out[(written + i) * 2]     *= a;
+            out[(written + i) * 2 + 1] *= a;
+        }
+        fadeInFrames_ -= nf;
     }
 
     if (std::fabs(targetGain - smoothGain_) < 1.0e-4f) smoothGain_ = targetGain;

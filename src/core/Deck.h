@@ -134,6 +134,10 @@ private:
     double scratchSign_ = 1.0;   // +1 forward-first, -1 backward-first
     double scratchK_ = 2.2;      // peak rate modulation (scratch depth)
     double scratchAmp_ = 0.2;    // keyframed gesture excursion (seconds)
+    double scratchReleaseP_ = 1.0; // gesture fraction where the cut/snap happens
+    bool   scratchSnap_ = false;   // true = cut to the live playhead at release
+    int    fadeInFrames_ = 0;      // normal playback fade-in after a snap
+    int    fadeInTotal_ = 1;
     float  scratchLpL_ = 0.0f;   // one-pole low-pass state while scratching
     float  scratchLpR_ = 0.0f;
 
