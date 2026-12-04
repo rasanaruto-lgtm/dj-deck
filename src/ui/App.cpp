@@ -1,0 +1,1198 @@
+#include "App.h"
+
+#include <SDL.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#ifndef _WIN32
+#include <sys/resource.h>
+#endif
+
+#include "Font.h"
+#include "TextRenderer.h"
+#include "Theme.h"
+#include "View.h"
+#include "core/Engine.h"
+#include "sinks/SdlSink.h"
+
+namespace dj {
+
+namespace {
+const AudioFormat kFormat{48000, 2};
+
+// 3x3 deck blocks, with the fader spanning rows 0-1. Blocks:
+//   0 HIGH  1 ---   2 VOL
+//   3 MID   4 FILTER
+//   5 LOW   6 F1    7 F2
+// Direction order: up, down, left, right.
+const int kNav[8][4] = {
+    {-1, 3, -1, 1}, // 0 LOW
+    {-1, 4,  0, 2}, // 1 MID
+    {-1, 7,  1,-1}, // 2 VOL (tall)
+    { 0, 5, -1, 4}, // 3 HIGH
+    { 1, 6,  3, 2}, // 4 FILTER
+    { 3,-1, -1, 6}, // 5 F0
+    { 4,-1,  5, 7}, // 6 F1
+    { 2,-1,  6,-1}, // 7 F2
+};
+
+int blockParam(int block) {
+    switch (block) {
+        case 0: return 3; // HIGH
+        case 2: return 0; // VOL
+        case 3: return 2; // MID
+        case 4: return 4; // FILTER
+        case 5: return 1; // LOW
+        default: return -1;
+    }
+}
+
+// The scratch pad occupies one of the three formerly-empty grid blocks
+// (bottom-right). In control mode the stick flicks trigger scratches.
+constexpr int kScratchBlock = 7;
+
+}
+
+App::App() = default;
+
+App::~App() {
+    for (auto& t : loader_) if (t.joinable()) t.join();
+    if (pad_) SDL_GameControllerClose(pad_);
+    if (sink_) sink_->close();
+    if (renderer_) SDL_DestroyRenderer(renderer_);
+    if (window_) SDL_DestroyWindow(window_);
+    SDL_Quit();
+}
+
+bool App::init() {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER |
+                 SDL_INIT_GAMECONTROLLER) != 0) {
+        std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+        return false;
+    }
+
+    // Open the first game controller directly (muOS exposes the pad as a
+    // GameController when SDL_GAMECONTROLLERCONFIG is set by the launcher).
+    SDL_GameControllerEventState(SDL_ENABLE);
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        if (SDL_IsGameController(i)) {
+            pad_ = SDL_GameControllerOpen(i);
+            if (pad_) break;
+        }
+    }
+    std::fprintf(stderr, "controller: %s\n",
+                 pad_ ? SDL_GameControllerName(pad_) : "(none)");
+
+    window_ = SDL_CreateWindow("DJ Deck", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                               theme::W, theme::H, SDL_WINDOW_SHOWN);
+    if (!window_) {
+        std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+        return false;
+    }
+
+    renderer_ = SDL_CreateRenderer(window_, -1,
+                                   SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!renderer_) {
+        renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_SOFTWARE);
+    }
+    if (!renderer_) {
+        std::fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
+        return false;
+    }
+
+    engine_ = std::make_unique<Engine>(kFormat);
+    sink_ = std::make_unique<SdlSink>();
+    audioOk_ = sink_->open(kFormat, [this](float* out, int frames) {
+        engine_->renderMaster(out, frames);
+    });
+    if (!audioOk_) {
+        std::fprintf(stderr, "warning: audio device unavailable (%s); running silent\n",
+                     SDL_GetError());
+    }
+
+    layout_ = computeLayout();
+
+    text_ = std::make_unique<TextRenderer>();
+    char* base = SDL_GetBasePath();
+    std::string baseDir = base ? base : ".";
+    SDL_free(base);
+    text_->init(renderer_, baseDir + "assets/fonts/");
+    if (!text_->ok()) {
+        std::fprintf(stderr, "warning: DSEG fonts unavailable; using bitmap fallback\n");
+    }
+
+    musicDir_ = baseDir + "assets/music";
+    refreshBrowser();
+
+    return true;
+}
+
+int App::run(const std::vector<std::string>& args) {
+    bool selftest = false;
+    bool audiotest = false;
+    bool bench = false;
+    std::vector<std::string> files;
+    for (const auto& a : args) {
+        if (a == "--selftest") selftest = true;
+        else if (a == "--audiotest") audiotest = true;
+        else if (a == "--bench") bench = true;
+        else if (a.rfind("--music=", 0) == 0) musicDir_ = a.substr(8);
+        else if (!a.empty() && a[0] != '-') files.push_back(a);
+    }
+    if (!musicDir_.empty()) refreshBrowser();
+
+    int loaded = 0;
+    for (size_t i = 0; i < files.size() && i < 2; ++i) {
+        if (engine_->loadTrack(static_cast<int>(i), files[i])) {
+            ++loaded;
+        } else {
+            std::fprintf(stderr, "%s\n", engine_->lastError().c_str());
+        }
+    }
+
+    // No tracks supplied (e.g. the muOS port): open the song browser.
+    if (files.empty()) {
+        refreshBrowser();
+        browserOpen_ = true;
+    }
+
+    if (bench) {
+        if (loaded == 0) {
+            std::printf("bench: no tracks loaded\n");
+            return 1;
+        }
+        // Let background analysis finish so it does not compete for CPU.
+        for (int w = 0; w < 1200; ++w) {
+            bool ready = true;
+            for (int i = 0; i < loaded; ++i) {
+                if (!engine_->deck(i).grid) { ready = false; break; }
+            }
+            if (ready) break;
+            SDL_Delay(50);
+        }
+        engine_->setPlaying(0, true);
+        if (loaded > 1) engine_->setPlaying(1, true);
+        engine_->setCrossfader(0.5f);
+
+        const Uint64 freq = SDL_GetPerformanceFrequency();
+        auto runCase = [&](const char* name, double tempoA, double tempoB,
+                           int frames) {
+            engine_->setTempo(0, tempoA);
+            if (loaded > 1) engine_->setTempo(1, tempoB);
+            std::vector<float> buf(static_cast<size_t>(frames) * 2, 0.0f);
+            // Warm up past the ~300 ms tempo glide.
+            for (int k = 0; k < 400; ++k) engine_->renderMaster(buf.data(), frames);
+            const int blocks = frames <= 256 ? 4000 : 2000;
+            const Uint64 t0 = SDL_GetPerformanceCounter();
+            for (int k = 0; k < blocks; ++k) engine_->renderMaster(buf.data(), frames);
+            const Uint64 t1 = SDL_GetPerformanceCounter();
+            const double sec = static_cast<double>(t1 - t0) /
+                               static_cast<double>(freq);
+            const double ms = sec * 1000.0 / blocks;
+            const double budget = 1000.0 * frames / 48000.0;
+            std::printf("bench %-12s frames=%d  %.3f ms/block  %.1f%% realtime\n",
+                        name, frames, ms, ms / budget * 100.0);
+        };
+
+        runCase("direct", 1.0, 1.0, 512);
+        runCase("stretch", 1.03, 0.97, 512);
+        runCase("direct-256", 1.0, 1.0, 256);
+        runCase("stretch-256", 1.03, 0.97, 256);
+        return 0;
+    }
+
+    if (selftest) {
+        // Analysis now runs in the background; wait for it before reporting.
+        for (int w = 0; w < 1800 && loaded > 0; ++w) {
+            bool ready = true;
+            for (int i = 0; i < loaded; ++i) {
+                if (!engine_->deck(i).grid) { ready = false; break; }
+            }
+            if (ready) break;
+            SDL_Delay(100);
+        }
+        std::vector<float> buf(512 * 2, 0.0f);
+        if (loaded > 0) {
+            engine_->setPlaying(0, true);
+            engine_->setPlaying(1, true);
+            engine_->setCrossfader(0.5f);
+            for (int k = 0; k < 20; ++k) engine_->renderMaster(buf.data(), 512);
+            double sum = 0.0;
+            for (float v : buf) sum += static_cast<double>(v) * v;
+            const double rms = std::sqrt(sum / static_cast<double>(buf.size()));
+            std::printf("selftest: rendered RMS=%.5f\n", rms);
+        }
+        for (int k = 0; k < 5; ++k) draw();
+        if (loaded > 0) {
+            // Scratch pad: fire each gesture and confirm the deck keeps its
+            // nominal position (it must advance as if nothing happened).
+            engine_->setTempo(0, 1.0);
+            engine_->setPlaying(0, true);
+            for (int k = 0; k < 50; ++k) engine_->renderMaster(buf.data(), 256);
+            const int blocks = 300; // 300 * 256 frames = 1.6 s at 48 kHz
+            for (int d = 0; d < 4; ++d) {
+                const double p0 = engine_->deck(0).position;
+                engine_->scratch(0, d);
+                bool sawScratch = false;
+                for (int k = 0; k < blocks; ++k) {
+                    engine_->renderMaster(buf.data(), 256);
+                    if (engine_->deck(0).scratching) sawScratch = true;
+                }
+                const double p1 = engine_->deck(0).position;
+                const double expected = blocks * 256.0 / 48000.0;
+                std::printf("selftest: scratch dir=%d saw=%d adv=%.3fs "
+                            "expected=%.3fs\n",
+                            d, sawScratch ? 1 : 0, p1 - p0, expected);
+            }
+        }
+        if (loaded > 0) {
+            const DeckSnapshot d0 = engine_->deck(0);
+            std::printf("selftest: deckA bpm=%.1f key=%s beats=%d\n", d0.bpm, d0.key.c_str(),
+                        d0.grid ? static_cast<int>(d0.grid->beats.size()) : 0);
+            if (d0.grid) {
+                std::printf("selftest: first beats:");
+                for (int i = 0; i < 10 && i < static_cast<int>(d0.grid->beats.size()); ++i)
+                    std::printf(" %.3f", d0.grid->beats[i]);
+                std::printf("\n");
+            }
+        }
+        if (loaded >= 2) {
+            engine_->sync(1, 0);
+            const DeckSnapshot d1 = engine_->deck(1);
+            std::printf("selftest: sync deckB tempo=%.3f bpm=%.1f pos=%.2f\n", d1.tempo, d1.bpm,
+                        d1.position);
+            auto scroll = [](const DeckSnapshot& s) {
+                return pxPerAudioSecond(s.tempo) * s.tempo;  // == kScrollPxPerSec
+            };
+            const DeckSnapshot a = engine_->deck(0);
+            const DeckSnapshot b = engine_->deck(1);
+            std::printf("selftest: A bpm=%.2f t=%.3f eff=%.2f scroll=%.2f | "
+                        "B bpm=%.2f t=%.3f eff=%.2f scroll=%.2f\n",
+                        a.bpm, a.tempo, a.bpm * a.tempo, scroll(a), b.bpm, b.tempo,
+                        b.bpm * b.tempo, scroll(b));
+
+            // Tempo-sync + gentle trim: simulate ~30 s and confirm no drift.
+            auto nextReal = [](const DeckSnapshot& s) -> double {
+                if (!s.grid || s.grid->beats.empty()) return -1.0;
+                auto it = std::lower_bound(s.grid->beats.begin(), s.grid->beats.end(),
+                                           s.position);
+                if (it == s.grid->beats.end()) return -1.0;
+                return (*it - s.position) / s.tempo;
+            };
+            auto phaseErr = [&]() -> double {
+                const DeckSnapshot x = engine_->deck(0);
+                const DeckSnapshot y = engine_->deck(1);
+                if (x.bpm <= 0.0 || y.bpm <= 0.0) return -1.0;
+                const double be = 60.0 / (x.bpm * x.tempo);
+                double e = nextReal(y) - nextReal(x);
+                e -= be * std::round(e / be);
+                return e;
+            };
+            synced_[1] = true;
+            pendingSync_[1] = false;
+            auto step = [&]() {
+                updateSync(engine_->deck(0), engine_->deck(1));
+                engine_->renderMaster(buf.data(), 512);
+            };
+            for (int k = 0; k < 300; ++k) step();
+            const double s0 = phaseErr();
+            for (int k = 0; k < 1400; ++k) step();
+            const double s1 = phaseErr();
+            for (int k = 0; k < 1400; ++k) step();
+            const double s2 = phaseErr();
+            std::printf("selftest: sync phase err  0s=%.4f  ~15s=%.4f  ~30s=%.4f\n", s0, s1, s2);
+        }
+        std::printf("selftest: ok (tracks=%d, audio=%s)\n", loaded, audioOk_ ? "on" : "off");
+        return 0;
+    }
+
+    if (audiotest) {
+        engine_->setMasterGain(1.0f);
+        engine_->setCrossfader(0.0f); // deck A only
+        Uint32 latencyMs = 9999;
+        if (loaded > 0) {
+            engine_->setVolume(0, 1.0f);
+            const Uint32 t0 = SDL_GetTicks();
+            engine_->setPlaying(0, true);
+            while (SDL_GetTicks() - t0 < 3000) {
+                if (sink_->level() > 0.001f) { latencyMs = SDL_GetTicks() - t0; break; }
+                SDL_Delay(1);
+            }
+        }
+        const Uint32 start = SDL_GetTicks();
+        while (SDL_GetTicks() - start < 800) {
+            bool q = false;
+            handleEvents(q);
+            draw();
+            SDL_Delay(16);
+        }
+        std::printf("audiotest: buffer=%d smp  first-audio=%ums  pulls=%lu  peak=%.4f  audio=%s  loaded=%d\n",
+                    sink_->bufferSamples(), latencyMs, sink_->calls(), sink_->peak(),
+                    audioOk_ ? "on" : "off", loaded);
+        SDL_RendererInfo ri{};
+        if (SDL_GetRendererInfo(renderer_, &ri) == 0) {
+            std::printf("audiotest: renderer=%s  flags=%s%s%s\n", ri.name ? ri.name : "?",
+                        (ri.flags & SDL_RENDERER_ACCELERATED) ? "accelerated " : "software ",
+                        (ri.flags & SDL_RENDERER_PRESENTVSYNC) ? "vsync " : "",
+                        (ri.flags & SDL_RENDERER_TARGETTEXTURE) ? "target " : "");
+        }
+        const char* ad = SDL_GetCurrentAudioDriver();
+        std::printf("audiotest: audio-driver=%s\n", ad ? ad : "?");
+        return 0;
+    }
+
+    bool quit = false;
+    while (!quit) {
+        handleEvents(quit);
+        draw();
+    }
+    return 0;
+}
+
+void App::handleEvents(bool& quit) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        switch (e.type) {
+            case SDL_QUIT:
+                quit = true;
+                break;
+            case SDL_MOUSEBUTTONDOWN:
+                if (e.button.button == SDL_BUTTON_LEFT) onMouseDown(e.button.x, e.button.y);
+                break;
+            case SDL_MOUSEBUTTONUP:
+                if (e.button.button == SDL_BUTTON_LEFT) {
+                    if (cueHeldDeck_ >= 0) { engine_->cueRelease(cueHeldDeck_); cueHeldDeck_ = -1; }
+                    onMouseUp();
+                }
+                break;
+            case SDL_MOUSEMOTION:
+                if (drag_ != Drag::None) onMouseMove(e.motion.x, e.motion.y);
+                break;
+            case SDL_DROPFILE: {
+                int mx = 0, my = 0;
+                SDL_GetMouseState(&mx, &my);
+                int deck = (mx < theme::W / 2) ? 0 : 1; // fallback: left/right
+                if (layout_.waveStrip.contains(mx, my)) {
+                    // Top half of the waveform strip = deck A, bottom = deck B.
+                    deck = (my < layout_.waveStrip.y + layout_.waveStrip.h / 2) ? 0 : 1;
+                }
+                synced_[deck] = false;
+                pendingSync_[deck] = false;
+                engine_->setSynced(deck, false);
+                if (!engine_->loadTrack(deck, e.drop.file)) {
+                    std::fprintf(stderr, "%s\n", engine_->lastError().c_str());
+                }
+                SDL_free(e.drop.file);
+                break;
+            }
+            case SDL_KEYDOWN:
+                switch (e.key.keysym.sym) {
+                    case SDLK_ESCAPE: quit = true; break;
+
+                    // Y = mute/unmute deck B. TAB is the desktop browser key;
+                    // on the device a short SELECT tap opens the browser.
+                    case SDLK_y: toggleMute(1); break;
+                    case SDLK_TAB: toggleBrowser(); break;
+
+                    // START: hold ~5 s to quit.
+                    case SDLK_s:
+                        if (!startHeld_) {
+                            startHeld_ = true;
+                            startQuit_ = false;
+                            startDownMs_ = SDL_GetTicks();
+                        }
+                        break;
+
+                    // D-pad up (key 'a'): sync deck A. Browser scrolling is
+                    // handled by updateBrowserNav() so holding accelerates.
+                    case SDLK_a:
+                        if (!browserOpen_) toggleSync(0);
+                        break;
+
+                    // D-pad down (key 'c'): cue deck A (browser scroll polled).
+                    case SDLK_c:
+                        if (!browserOpen_ && !cueKeyHeld_[0]) {
+                            cueKeyHeld_[0] = true;
+                            engine_->cuePress(0);
+                        }
+                        break;
+
+                    // D-pad right (key 'q'): play deck A.
+                    case SDLK_q:
+                        if (!browserOpen_) engine_->togglePlay(0);
+                        break;
+
+                    // A button (key 'w'): browser load deck A, else play deck B.
+                    case SDLK_w:
+                        if (browserOpen_) loadSelectedTrack(0);
+                        else engine_->togglePlay(1);
+                        break;
+
+                    // B button (key 'v'): browser load deck B, else cue deck B.
+                    case SDLK_v:
+                        if (browserOpen_) loadSelectedTrack(1);
+                        else if (!cueKeyHeld_[1]) {
+                            cueKeyHeld_[1] = true;
+                            engine_->cuePress(1);
+                        }
+                        break;
+
+                    // X button (key 'd'): sync deck B to deck A.
+                    case SDLK_d:
+                        if (!browserOpen_) toggleSync(1);
+                        break;
+
+                    // Desktop mirror of the device mute/selection controls.
+                    case SDLK_z:
+                        if (!browserOpen_) toggleMute(0);
+                        break;
+                    case SDLK_5:
+                        if (!browserOpen_) toggleControl(0);
+                        break;
+                    case SDLK_6:
+                        if (!browserOpen_) toggleControl(1);
+                        break;
+
+                    // Shift+1/2 = deck A BPM +/-1, Shift+3/4 = deck B BPM +/-1.
+                    // Without Shift these keep their browser-page/nudge roles.
+                    case SDLK_1:
+                        if (e.key.keysym.mod & KMOD_SHIFT) adjustBpm(0, 1);
+                        else if (browserOpen_)
+                            browserIndex_ = std::max(0, browserIndex_ - 10);
+                        break;
+                    case SDLK_2:
+                        if (e.key.keysym.mod & KMOD_SHIFT) adjustBpm(0, -1);
+                        else if (browserOpen_)
+                            browserIndex_ = std::min<int>(
+                                static_cast<int>(browserTracks_.size()) - 1,
+                                browserIndex_ + 10);
+                        break;
+                    case SDLK_3:
+                        if (e.key.keysym.mod & KMOD_SHIFT) adjustBpm(1, 1);
+                        else if (browserOpen_)
+                            browserIndex_ = std::max(0, browserIndex_ - 10);
+                        break;
+                    case SDLK_4:
+                        if (e.key.keysym.mod & KMOD_SHIFT) adjustBpm(1, -1);
+                        else if (browserOpen_)
+                            browserIndex_ = std::min<int>(
+                                static_cast<int>(browserTracks_.size()) - 1,
+                                browserIndex_ + 10);
+                        break;
+
+                    // Desktop keyboard fallbacks for the browser.
+                    case SDLK_UP:
+                        if (!browserOpen_)
+                            engine_->setMasterGain(engine_->masterGain() + 0.05f);
+                        break;
+                    case SDLK_DOWN:
+                        if (!browserOpen_)
+                            engine_->setMasterGain(engine_->masterGain() - 0.05f);
+                        break;
+                    case SDLK_LEFT:
+                        if (!browserOpen_) engine_->setCrossfader(engine_->crossfader() - 0.05f);
+                        break;
+                    case SDLK_RIGHT:
+                        if (!browserOpen_) engine_->setCrossfader(engine_->crossfader() + 0.05f);
+                        break;
+
+                    default: break;
+                }
+                break;
+            case SDL_KEYUP:
+                switch (e.key.keysym.sym) {
+                    case SDLK_c:
+                        if (cueKeyHeld_[0]) { cueKeyHeld_[0] = false; engine_->cueRelease(0); }
+                        break;
+                    case SDLK_v:
+                        if (cueKeyHeld_[1]) { cueKeyHeld_[1] = false; engine_->cueRelease(1); }
+                        break;
+                    case SDLK_s:
+                        // START released; only the 5 s hold quits (no tap action).
+                        startHeld_ = false;
+                        break;
+                    default: break;
+                }
+                break;
+            case SDL_CONTROLLERDEVICEADDED:
+                if (!pad_) {
+                    pad_ = SDL_GameControllerOpen(e.cdevice.which);
+                    std::fprintf(stderr, "controller added: %s\n",
+                                 pad_ ? SDL_GameControllerName(pad_) : "(open failed)");
+                }
+                break;
+            case SDL_CONTROLLERDEVICEREMOVED:
+                if (pad_ && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad_))
+                                == e.cdevice.which) {
+                    SDL_GameControllerClose(pad_);
+                    pad_ = nullptr;
+                }
+                break;
+            case SDL_CONTROLLERBUTTONDOWN:
+                onPadButton(e.cbutton.button, true);
+                break;
+            case SDL_CONTROLLERBUTTONUP:
+                onPadButton(e.cbutton.button, false);
+                break;
+            case SDL_CONTROLLERAXISMOTION:
+                onPadAxis(e.caxis.axis, e.caxis.value);
+                break;
+            default:
+                break;
+        }
+    }
+
+    // Hold START (s) for 5 s to quit the port (keyboard/desktop).
+    if (startHeld_ && !startQuit_ && (SDL_GetTicks() - startDownMs_) >= 5000) {
+        startQuit_ = true;
+        quit = true;
+    }
+
+    // Pad-based exit: SELECT+START or L1+R1 held ~2 s.
+    updatePadExit(quit);
+}
+
+void App::onPadButton(int button, bool down) {
+    std::fprintf(stderr, "pad b%d %s\n", button, down ? "down" : "up");
+
+    switch (button) {
+        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+            if (down && !browserOpen_) engine_->togglePlay(0);
+            break;
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+            if (down && !browserOpen_) toggleMute(0);
+            break;
+        case SDL_CONTROLLER_BUTTON_A:
+            if (down) { if (browserOpen_) loadSelectedTrack(0); else engine_->togglePlay(1); }
+            break;
+        case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+            if (!browserOpen_) {
+                if (down) {
+                    if (!cueKeyHeld_[0]) { cueKeyHeld_[0] = true; engine_->cuePress(0); }
+                } else if (cueKeyHeld_[0]) {
+                    cueKeyHeld_[0] = false; engine_->cueRelease(0);
+                }
+            }
+            break;
+        case SDL_CONTROLLER_BUTTON_B:
+            if (browserOpen_) { if (down) loadSelectedTrack(1); }
+            else if (down) {
+                if (!cueKeyHeld_[1]) { cueKeyHeld_[1] = true; engine_->cuePress(1); }
+            } else if (cueKeyHeld_[1]) {
+                cueKeyHeld_[1] = false; engine_->cueRelease(1);
+            }
+            break;
+        case SDL_CONTROLLER_BUTTON_DPAD_UP:
+            if (!browserOpen_ && down) toggleSync(0);
+            break;
+        case SDL_CONTROLLER_BUTTON_X:
+            if (down && !browserOpen_) toggleSync(1);
+            break;
+        case SDL_CONTROLLER_BUTTON_Y:  // Y = mute/unmute deck B
+            if (down) toggleMute(1);
+            break;
+        case SDL_CONTROLLER_BUTTON_BACK:   // SELECT: tap = browser, hold = quit
+            if (down) {
+                backHeld_ = true; backQuit_ = false; backDownMs_ = SDL_GetTicks();
+            } else {
+                if (backHeld_ && !backQuit_ &&
+                    (SDL_GetTicks() - backDownMs_) < 1500) toggleBrowser();
+                backHeld_ = false;
+            }
+            break;
+        case SDL_CONTROLLER_BUTTON_START:  // START = alt mode latch
+            startAltHeld_ = down;
+            if (down) {
+                // Alt mode owns the shoulders/triggers, so stop any scrub.
+                padL1_ = padL2_ = padR1_ = padR2_ = false;
+            }
+            break;
+        case SDL_CONTROLLER_BUTTON_GUIDE:  // MENU = quit
+            if (down) padGuideQuit_ = true;
+            break;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  // L1 = scrub A / alt: BPM +1
+            if (down && startAltHeld_) { adjustBpm(0, 1); break; }
+            padL1_ = down;
+            if (browserOpen_ && down) browserIndex_ = std::max(0, browserIndex_ - 10);
+            break;
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // R1 = scrub B / alt: BPM +1
+            if (down && startAltHeld_) { adjustBpm(1, 1); break; }
+            padR1_ = down;
+            if (browserOpen_ && down) browserIndex_ = std::min<int>(
+                static_cast<int>(browserTracks_.size()) - 1, browserIndex_ + 10);
+            break;
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK:  // L3 = deck A cursor/control toggle
+            if (down) toggleControl(0);
+            break;
+        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: // R3 = deck B cursor/control toggle
+            if (down) toggleControl(1);
+            break;
+        default: break;
+    }
+}
+
+void App::onPadAxis(int axis, int value) {
+    // Triggers are read from axis events; stick axes are polled in applySticks()
+    // so we can do smooth relative control (deflect to change, release to hold).
+    if (axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) {
+        const bool pressed = value > 16000;
+        if (startAltHeld_ && pressed && !padL2Prev_) adjustBpm(0, -1);
+        padL2_ = startAltHeld_ ? false : pressed;
+        padL2Prev_ = pressed;
+        return;
+    }
+    if (axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+        const bool pressed = value > 16000;
+        if (startAltHeld_ && pressed && !padR2Prev_) adjustBpm(1, -1);
+        padR2_ = startAltHeld_ ? false : pressed;
+        padR2Prev_ = pressed;
+        return;
+    }
+}
+
+void App::toggleMute(int deck) {
+    muted_[deck] = !muted_[deck];
+    if (muted_[deck]) {
+        preMuteVol_[deck] = engine_->deck(deck).volume;
+        faderV_[deck] = 0.0f;
+        engine_->setVolume(deck, 0.0f);
+    } else {
+        faderV_[deck] = preMuteVol_[deck] > 0.001f ? preMuteVol_[deck] : 1.0f;
+        engine_->setVolume(deck, faderV_[deck]);
+    }
+    std::fprintf(stderr, "deck %c mute=%d\n", deck == 0 ? 'A' : 'B',
+                 muted_[deck] ? 1 : 0);
+}
+
+void App::toggleControl(int deck) {
+    controlActive_[deck] = !controlActive_[deck];
+    // Require the stick to return to centre before cursor navigation resumes,
+    // so releasing control while still deflected does not jump the highlight.
+    navLatch_[deck] = true;
+    std::fprintf(stderr, "deck %c block=%d control=%d\n",
+                 deck == 0 ? 'A' : 'B', cursorBlock_[deck],
+                 controlActive_[deck] ? 1 : 0);
+}
+
+void App::adjustBpm(int deck, int delta) {
+    const DeckSnapshot s = engine_->deck(deck);
+    if (!s.loaded || s.bpm <= 0.0) return;
+
+    // A manual BPM trim overrides tempo sync on that deck.
+    synced_[deck] = false;
+    pendingSync_[deck] = false;
+    engine_->setSynced(deck, false);
+
+    const double minBpm = s.bpm * 0.25;
+    const double maxBpm = s.bpm * 4.0;
+    const double target = std::clamp(s.bpm * s.tempo + static_cast<double>(delta),
+                                     minBpm, maxBpm);
+    engine_->setTempo(deck, target / s.bpm);
+    std::fprintf(stderr, "deck %c bpm %.2f -> %.2f\n", deck == 0 ? 'A' : 'B',
+                 s.bpm * s.tempo, target);
+}
+
+void App::stepBrowser(int delta) {
+    const int n = static_cast<int>(browserTracks_.size());
+    if (n <= 0) return;
+    browserIndex_ = std::clamp(browserIndex_ + delta, 0, n - 1);
+}
+
+void App::updateBrowserNav() {
+    if (!browserOpen_) {
+        browserHoldDir_ = 0;
+        browserRepeatCount_ = 0;
+        return;
+    }
+
+    const Uint8* ks = SDL_GetKeyboardState(nullptr);
+    bool up = ks[SDL_SCANCODE_UP] || ks[SDL_SCANCODE_A];
+    bool down = ks[SDL_SCANCODE_DOWN] || ks[SDL_SCANCODE_C];
+    if (pad_) {
+        up = up || SDL_GameControllerGetButton(pad_, SDL_CONTROLLER_BUTTON_DPAD_UP);
+        down = down || SDL_GameControllerGetButton(pad_, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+    }
+    const int dir = (up && !down) ? -1 : ((down && !up) ? 1 : 0);
+    if (dir == 0) {
+        browserHoldDir_ = 0;
+        browserRepeatCount_ = 0;
+        return;
+    }
+
+    const unsigned int now = SDL_GetTicks();
+    if (dir != browserHoldDir_) {
+        browserHoldDir_ = dir;
+        browserRepeatCount_ = 0;
+        stepBrowser(dir);
+        browserNextRepeatMs_ = now + 300; // initial pause before auto-repeat
+        return;
+    }
+    if (now < browserNextRepeatMs_) return;
+
+    stepBrowser(dir);
+    ++browserRepeatCount_;
+    unsigned int interval = 180;
+    if (browserRepeatCount_ > 1) {
+        const unsigned int drop = static_cast<unsigned int>(browserRepeatCount_ - 1) * 15u;
+        interval = drop >= 155u ? 25u : 180u - drop;
+    }
+    browserNextRepeatMs_ = now + interval;
+}
+
+void App::updatePadExit(bool& quit) {
+    const unsigned int now = SDL_GetTicks();
+
+    // MENU button quits immediately.
+    if (padGuideQuit_) { padGuideQuit_ = false; quit = true; }
+
+    // Hold SELECT ~1.5 s to quit (short tap is the browser toggle).
+    if (backHeld_ && !backQuit_ && (now - backDownMs_) >= 1500u) {
+        backQuit_ = true;
+        quit = true;
+    }
+
+    // Backup: hold L1+R1 ~2 s to quit.
+    const bool combo = (padL1_ && padR1_);
+    if (combo) {
+        if (!exitComboHeld_) { exitComboHeld_ = true; exitComboMs_ = now; }
+        else if (now - exitComboMs_ >= 2000u) { exitComboHeld_ = false; quit = true; }
+    } else {
+        exitComboHeld_ = false;
+    }
+}
+
+void App::applySticks() {
+    if (!pad_ || browserOpen_) {
+        stickLastMs_ = 0;
+        navLatch_[0] = navLatch_[1] = false;
+        return;
+    }
+
+    const unsigned int now = SDL_GetTicks();
+    if (stickLastMs_ == 0) { stickLastMs_ = now; return; }
+    float dt = (now - stickLastMs_) / 1000.0f;
+    stickLastMs_ = now;
+    if (dt > 0.1f) dt = 0.1f;
+
+    auto ax = [&](SDL_GameControllerAxis a) {
+        return SDL_GameControllerGetAxis(pad_, a) / 32767.0f;
+    };
+    auto dz = [](float v) { return std::fabs(v) < 0.15f ? 0.0f : v; };
+    const float lx = dz(ax(SDL_CONTROLLER_AXIS_LEFTX));
+    const float ly = dz(-ax(SDL_CONTROLLER_AXIS_LEFTY)); // up = positive
+    const float rx = dz(ax(SDL_CONTROLLER_AXIS_RIGHTX));
+    const float ry = dz(-ax(SDL_CONTROLLER_AXIS_RIGHTY));
+
+    // Cursor mode: one grid step per stick flick.
+    auto navigate = [&](int deck, float x, float y) {
+        const float mag = std::max(std::fabs(x), std::fabs(y));
+        if (mag < 0.35f) { navLatch_[deck] = false; return; }
+        if (navLatch_[deck]) return;
+        navLatch_[deck] = true;
+        int dir;
+        if (std::fabs(x) > std::fabs(y)) dir = x > 0.0f ? 3 : 2; // right/left
+        else dir = y > 0.0f ? 0 : 1;                             // up/down
+        const int next = kNav[cursorBlock_[deck]][dir];
+        if (next >= 0) {
+            cursorBlock_[deck] = next;
+            std::fprintf(stderr, "deck %c cursor=%d\n",
+                         deck == 0 ? 'A' : 'B', next);
+        }
+    };
+
+    // Control mode: the stick edits the highlighted block's parameter.
+    auto adjust = [&](int deck, float y) {
+        const int param = blockParam(cursorBlock_[deck]);
+        if (param < 0) return;
+        if (param == 0) {
+            const float rate = 1.2f; // volume units per second at full deflection
+            if (std::fabs(y) > 0.001f) {
+                if (muted_[deck]) {
+                    muted_[deck] = false;
+                    faderV_[deck] = 0.0f;
+                }
+                faderV_[deck] = std::clamp(faderV_[deck] + y * rate * dt, 0.0f, 2.0f);
+                engine_->setVolume(deck, faderV_[deck]);
+            }
+        } else if (param == 4) {
+            const float f = engine_->filter(deck);
+            engine_->setFilter(deck, std::clamp(f + y * dt, 0.0f, 1.0f));
+        } else {
+            const float rate = 40.0f; // dB per second at full deflection
+            const int band = param - 1;
+            eqDb_[deck][band] = std::clamp(eqDb_[deck][band] + y * rate * dt,
+                                           -24.0f, 12.0f);
+            engine_->setEq(deck, band, eqDb_[deck][band]);
+        }
+    };
+
+    // Scratch pad: in control mode a stick flick fires a scratch. One flick per
+    // deflection (navLatch_ re-arms at centre), direction picks the gesture.
+    auto scratchFlick = [&](int deck, float x, float y) {
+        const float mag = std::max(std::fabs(x), std::fabs(y));
+        if (mag < 0.35f) { navLatch_[deck] = false; return; }
+        if (navLatch_[deck]) return;
+        navLatch_[deck] = true;
+        int dir;
+        if (std::fabs(x) > std::fabs(y)) dir = x > 0.0f ? 3 : 2; // right/left
+        else dir = y > 0.0f ? 0 : 1;                             // up/down
+        engine_->scratch(deck, dir);
+        std::fprintf(stderr, "deck %c scratch dir=%d\n",
+                     deck == 0 ? 'A' : 'B', dir);
+    };
+
+    if (controlActive_[0]) {
+        if (cursorBlock_[0] == kScratchBlock) scratchFlick(0, lx, ly);
+        else adjust(0, ly);
+    } else {
+        navigate(0, lx, ly);
+    }
+    if (controlActive_[1]) {
+        if (cursorBlock_[1] == kScratchBlock) scratchFlick(1, rx, ry);
+        else adjust(1, ry);
+    } else {
+        navigate(1, rx, ry);
+    }
+}
+
+void App::onMouseDown(int x, int y) {
+    for (int i = 0; i < IAudioEngine::DeckCount; ++i) {
+        const DeckLayout& d = layout_.deck[i];
+        if (d.wave.contains(x, y)) {
+            const Rect& w = d.wave;
+            const DeckSnapshot s = engine_->deck(i);
+            if (s.duration > 0.0) {
+                const double pxPerSec = pxPerAudioSecond(s.tempo) *
+                                        (static_cast<double>(w.w) / theme::W);
+                const double target =
+                    s.position + (x - (w.x + w.w / 2.0)) / pxPerSec;
+                scrubStartPos_ = std::clamp(target, 0.0, s.duration);
+                scrubStartX_ = x;
+                drag_ = Drag::Scrub;
+                dragDeck_ = i;
+                applyDrag(x, y);
+            }
+            return;
+        }
+        for (int k = 0; k < 4; ++k) {
+            if (!d.cell[k].contains(x, y)) continue;
+            if (k <= 2) { drag_ = Drag::Eq; dragBand_ = k; }
+            else { drag_ = Drag::Filter; }
+            dragDeck_ = i;
+            applyDrag(x, y);
+            return;
+        }
+        if (d.volFader.contains(x, y)) {
+            drag_ = Drag::DeckVol;
+            dragDeck_ = i;
+            applyDrag(x, y);
+            return;
+        }
+    }
+    for (int i = 0; i < IAudioEngine::DeckCount; ++i) {
+        if (layout_.barSync[i].contains(x, y)) { toggleSync(i); return; }
+    }
+}
+
+void App::onMouseMove(int x, int y) { applyDrag(x, y); }
+
+void App::applyDrag(int x, int y) {
+    switch (drag_) {
+        case Drag::DeckVol: {
+            const Rect& rc = layout_.deck[dragDeck_].volFader;
+            const float n = std::clamp(1.0f - static_cast<float>(y - rc.y) /
+                                                  static_cast<float>(rc.h), 0.0f, 1.0f);
+            faderV_[dragDeck_] = n * 2.0f;
+            muted_[dragDeck_] = false;
+            engine_->setVolume(dragDeck_, faderV_[dragDeck_]);
+            break;
+        }
+        case Drag::Eq: {
+            const Rect& rc = layout_.deck[dragDeck_].cell[dragBand_];
+            const float n = std::clamp(1.0f - static_cast<float>(y - rc.y) /
+                                                  static_cast<float>(rc.h), 0.0f, 1.0f);
+            engine_->setEq(dragDeck_, dragBand_, -12.0f + n * 24.0f);
+            break;
+        }
+        case Drag::Filter: {
+            const Rect& rc = layout_.deck[dragDeck_].cell[3];
+            const float n = std::clamp(1.0f - static_cast<float>(y - rc.y) /
+                                                  static_cast<float>(rc.h), 0.0f, 1.0f);
+            engine_->setFilter(dragDeck_, n);
+            break;
+        }
+        case Drag::Scrub: {
+            const Rect& w = layout_.deck[dragDeck_].wave;
+            const DeckSnapshot s = engine_->deck(dragDeck_);
+            if (s.duration > 0.0) {
+                const double pxPerSec = pxPerAudioSecond(s.tempo) *
+                                        (static_cast<double>(w.w) / theme::W);
+                double target = scrubStartPos_ - (x - scrubStartX_) / pxPerSec;
+                target = std::clamp(target, 0.0, s.duration);
+                engine_->seek(dragDeck_, target / s.duration);
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+void App::toggleSync(int deck) {
+    const int other = 1 - deck;
+    if (synced_[deck]) {
+        // Disengage but keep the current tempo; stop following the other deck.
+        synced_[deck] = false;
+        pendingSync_[deck] = false;
+        engine_->setSynced(deck, false);
+    } else {
+        // Only one follower at a time (prevents the two decks chasing each other).
+        if (synced_[other]) {
+            synced_[other] = false;
+            pendingSync_[other] = false;
+            engine_->setSynced(other, false);
+        }
+        synced_[deck] = true;
+        pendingSync_[deck] = true;
+        engine_->setSynced(deck, true);
+    }
+}
+
+void App::updateSync(const DeckSnapshot& a, const DeckSnapshot& b) {
+    for (int i = 0; i < IAudioEngine::DeckCount; ++i) {
+        const int m = 1 - i;
+        const DeckSnapshot& me = (i == 0) ? a : b;
+        const DeckSnapshot& src = (i == 0) ? b : a;
+
+        // Apply the initial match once both decks are analysed.
+        if (pendingSync_[i]) {
+            if (me.grid && src.grid && me.bpm > 0.0 && src.bpm > 0.0) {
+                engine_->sync(i, m);
+                pendingSync_[i] = false;
+            }
+            continue;
+        }
+        if (!synced_[i]) continue;
+        if (me.bpm <= 0.0 || src.bpm <= 0.0) continue;
+
+        // Exact tempo match to the leader's effective BPM, folded by octaves to
+        // the nearest of the follower's own BPM (fixes 70<->140 half-time
+        // detection). No phase-trim PLL: that let the synced BPM wander. Phase
+        // is aligned by jog nudge.
+        double effFrom = src.bpm * src.tempo;
+        if (effFrom <= 0.0) continue;
+        double ratio = effFrom / me.bpm;
+        while (ratio < 0.70710678) { effFrom *= 2.0; ratio *= 2.0; }
+        while (ratio >= 1.41421356) { effFrom /= 2.0; ratio /= 2.0; }
+        const double base = effFrom / me.bpm;
+        if (std::fabs(base - me.tempo) > 0.00005) engine_->setTempo(i, base);
+    }
+}
+
+void App::draw() {
+    // Jog nudge: poll held keys each frame so a tap is a small nudge and a hold
+    // scrolls continuously. 1/2 = deck A forward/back, 3/4 = deck B forward/back.
+    {
+        const Uint8* ks = SDL_GetKeyboardState(nullptr);
+        const bool shift = ks[SDL_SCANCODE_LSHIFT] || ks[SDL_SCANCODE_RSHIFT];
+        int aDir = 0, bDir = 0;
+        if (!browserOpen_) {
+            if (!shift) {
+                aDir = (ks[SDL_SCANCODE_1] ? 1 : 0) - (ks[SDL_SCANCODE_2] ? 1 : 0);
+                bDir = (ks[SDL_SCANCODE_3] ? 1 : 0) - (ks[SDL_SCANCODE_4] ? 1 : 0);
+            }
+            if (!startAltHeld_) {
+                if (padL1_) aDir = 1;  // L1 scrub deck A forward
+                if (padL2_) aDir = -1; // L2 scrub deck A back
+                if (padR1_) bDir = 1;  // R1 scrub deck B forward
+                if (padR2_) bDir = -1; // R2 scrub deck B back
+            }
+        }
+        engine_->nudge(0, aDir);
+        engine_->nudge(1, bDir);
+    }
+
+    applySticks();
+    updateBrowserNav();
+
+    // One snapshot per deck per frame: the UI and sync logic share it, so the
+    // audio thread sees minimal contention on the deck mutex.
+    const DeckSnapshot snapA = engine_->deck(0);
+    const DeckSnapshot snapB = engine_->deck(1);
+    updateSync(snapA, snapB);
+
+    // Diagnostics: opt-in only. The old unconditional log wrote to the SD card
+    // twice a second, adding I/O jitter on the handheld.
+    {
+        static const bool debugLog = std::getenv("DJ_DEBUG_LOG") != nullptr;
+        static Uint32 lastLog = 0;
+        const Uint32 now = SDL_GetTicks();
+        if (debugLog && now - lastLog > 500) {
+            lastLog = now;
+            std::FILE* fp = std::fopen("dj_debug.log", "a");
+            if (fp) {
+                const DeckSnapshot& sa = snapA;
+                const DeckSnapshot& sb = snapB;
+                double perr = 0.0;
+                bool havePerr = false;
+                if (sa.grid && sb.grid && !sa.grid->beats.empty() &&
+                    !sb.grid->beats.empty() && sa.bpm > 0.0 && sb.bpm > 0.0) {
+                    auto nr = [](const DeckSnapshot& s) -> double {
+                        auto it = std::lower_bound(s.grid->beats.begin(),
+                                                   s.grid->beats.end(), s.position);
+                        if (it == s.grid->beats.end()) return -1.0;
+                        return (*it - s.position) / s.tempo;
+                    };
+                    const double na = nr(sa), nb = nr(sb);
+                    if (na >= 0.0 && nb >= 0.0) {
+                        const double be = 60.0 / (sa.bpm * sa.tempo);
+                        double e = nb - na;
+                        e -= be * std::round(e / be);
+                        perr = e;
+                        havePerr = true;
+                    }
+                }
+                for (int i = 0; i < IAudioEngine::DeckCount; ++i) {
+                    const DeckSnapshot& s = (i == 0) ? snapA : snapB;
+                    const double pxps = pxPerAudioSecond(s.tempo);
+                    std::fprintf(fp,
+                                 "t=%u p%d bpm=%.3f tempo=%.4f eff=%.3f pxps=%.2f "
+                                 "scroll=%.2f perr=%.4f pos=%.3f play=%d sync=%d beats=%d\n",
+                                 now, i, s.bpm, s.tempo, s.bpm * s.tempo, pxps,
+                                 pxps * s.tempo, havePerr ? perr : 0.0, s.position,
+                                 s.playing ? 1 : 0, s.synced ? 1 : 0,
+                                 s.grid ? static_cast<int>(s.grid->beats.size()) : -1);
+                }
+                std::fclose(fp);
+            }
+        }
+    }
+
+    if (sink_) meter_ = std::max(sink_->level(), meter_ * 0.85f);
+    ui::draw(renderer_, snapA, snapB, layout_, *text_, meter_,
+             engine_->limiterReduction() < 0.999f, engine_->lastError(),
+             cursorBlock_[0], controlActive_[0], cursorBlock_[1],
+             controlActive_[1], muted_[0], muted_[1]);
+    if (browserOpen_) drawBrowser();
+    SDL_RenderPresent(renderer_);
+}
+
+void App::refreshBrowser() {
+    namespace fs = std::filesystem;
+    browserTracks_.clear();
+    if (musicDir_.empty()) return;
+    std::error_code ec;
+    if (!fs::exists(musicDir_, ec)) return;
+
+    auto isAudio = [](std::string ext) {
+        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return ext == ".wav" || ext == ".mp3" || ext == ".flac" || ext == ".ogg" ||
+               ext == ".opus" || ext == ".m4a" || ext == ".aac" || ext == ".aiff" ||
+               ext == ".aif" || ext == ".wma";
+    };
+
+    fs::recursive_directory_iterator it(musicDir_, fs::directory_options::skip_permission_denied, ec);
+    fs::recursive_directory_iterator end;
+    for (; it != end; it.increment(ec)) {
+        if (ec) { ec.clear(); continue; }
+        std::error_code fec;
+        if (!it->is_regular_file(fec) || fec) continue;
+        if (isAudio(it->path().extension().string()))
+            browserTracks_.push_back(it->path().string());
+    }
+    std::sort(browserTracks_.begin(), browserTracks_.end());
+    if (browserIndex_ >= static_cast<int>(browserTracks_.size())) browserIndex_ = 0;
+    std::fprintf(stderr, "browser: %d tracks from %s\n",
+                 static_cast<int>(browserTracks_.size()), musicDir_.c_str());
+}
+
+void App::toggleBrowser() {
+    browserOpen_ = !browserOpen_;
+    if (browserOpen_) refreshBrowser();
+}
+
+void App::loadSelectedTrack(int deck) {
+    if (browserTracks_.empty()) return;
+    if (browserIndex_ < 0 || browserIndex_ >= static_cast<int>(browserTracks_.size())) return;
+
+    // Don't allow loading onto a deck that is currently playing.
+    if (engine_->deck(deck).playing) {
+        std::fprintf(stderr, "load deck %d refused (playing)\n", deck);
+        return;
+    }
+
+    // Finish any previous load on this deck, then decode in the background so the
+    // UI keeps responding (browser, exit combo) while the track loads.
+    if (loader_[deck].joinable()) loader_[deck].join();
+
+    const std::string path = browserTracks_[browserIndex_];
+    synced_[deck] = false;
+    pendingSync_[deck] = false;
+    engine_->setSynced(deck, false);
+    browserOpen_ = false; // loading a track closes the browser
+    std::fprintf(stderr, "load deck %d: %s\n", deck, path.c_str());
+
+    loader_[deck] = std::thread([this, deck, path]() {
+#ifndef _WIN32
+        // Decode/peak work must not starve the 256-frame audio callback.
+        setpriority(PRIO_PROCESS, 0, 10);
+#endif
+        if (!engine_->loadTrackQuiet(deck, path))
+            std::fprintf(stderr, "load deck %d failed\n", deck);
+    });
+}
+
+void App::drawBrowser() {
+    const int W = theme::W, H = theme::H;
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 235);
+    SDL_Rect full{0, 0, W, H};
+    SDL_RenderFillRect(renderer_, &full);
+
+    const SDL_Color white{235, 235, 235, 255};
+    const SDL_Color dim{150, 150, 150, 255};
+    const SDL_Color selBg{40, 150, 90, 255};
+    const SDL_Color selFg{0, 0, 0, 255};
+
+    text_->text("SELECT TRACK", 12, 6, white);
+    text_->tiny("UP/DOWN SCROLL (HOLD=FASTER)   A=DECK A   B=DECK B   SELECT=CLOSE", 12, 28, dim);
+
+    const int top = 52, rowH = 19;
+    const int rows = (H - top - 8) / rowH;
+    const int n = static_cast<int>(browserTracks_.size());
+    if (n == 0) {
+        text_->text("NO TRACKS IN assets/music", 12, top, dim);
+        return;
+    }
+
+    int start = browserIndex_ - rows / 2;
+    if (start < 0) start = 0;
+    if (start > n - rows) start = std::max(0, n - rows);
+
+    for (int r = 0; r < rows && start + r < n; ++r) {
+        const int idx = start + r;
+        const int y = top + r * rowH;
+        std::string name = browserTracks_[idx];
+        if (!musicDir_.empty() && name.compare(0, musicDir_.size(), musicDir_) == 0)
+            name = name.substr(musicDir_.size());
+        while (!name.empty() && (name.front() == '/' || name.front() == '\\'))
+            name.erase(name.begin());
+        while (!name.empty() && text_->tinyW(name) > W - 24) name.pop_back();
+
+        if (idx == browserIndex_) {
+            SDL_SetRenderDrawColor(renderer_, selBg.r, selBg.g, selBg.b, 255);
+            SDL_Rect sel{8, y - 1, W - 16, rowH};
+            SDL_RenderFillRect(renderer_, &sel);
+        }
+        text_->tiny(name, 12, y, idx == browserIndex_ ? selFg : white);
+    }
+}
+
+} // namespace dj

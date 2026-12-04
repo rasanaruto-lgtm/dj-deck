@@ -1,0 +1,24 @@
+# Build output
+build/
+dist/
+*.o
+*.a
+*.so
+
+# Packaged binaries / logs / device backups
+dj_deck
+dj_deck.aarch64
+dj_deck.armhf
+*.bak
+*.bak[0-9]*
+*.log
+
+# Music is never committed
+assets/music/*
+!assets/music/README.md
+
+# Editors / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/

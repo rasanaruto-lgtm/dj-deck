@@ -1,0 +1,123 @@
+#pragma once
+
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "Layout.h"
+
+struct SDL_Window;
+struct SDL_Renderer;
+struct _SDL_GameController;
+
+namespace dj {
+
+class Engine;
+class SdlSink;
+class TextRenderer;
+struct DeckSnapshot;
+
+class App {
+public:
+    App();
+    ~App();
+
+    bool init();
+    int run(const std::vector<std::string>& args);
+
+private:
+    enum class Drag { None, DeckVol, Eq, Filter, Scrub };
+
+    void handleEvents(bool& quit);
+    void onMouseDown(int x, int y);
+    void onMouseMove(int x, int y);
+    void onMouseUp() { drag_ = Drag::None; }
+    void onPadButton(int button, bool down);
+    void onPadAxis(int axis, int value);
+    void updatePadExit(bool& quit);
+    void applySticks();
+    void toggleSync(int deck);
+    void updateSync(const DeckSnapshot& a, const DeckSnapshot& b);
+    void applyDrag(int x, int y);
+    void draw();
+    void toggleMute(int deck);
+    void toggleControl(int deck);
+    void adjustBpm(int deck, int delta);
+    void stepBrowser(int delta);
+    void updateBrowserNav();
+
+    // Track browser.
+    void refreshBrowser();
+    void toggleBrowser();
+    void loadSelectedTrack(int deck);
+    void drawBrowser();
+
+    SDL_Window* window_ = nullptr;
+    SDL_Renderer* renderer_ = nullptr;
+
+    std::unique_ptr<Engine> engine_;
+    std::unique_ptr<SdlSink> sink_;
+    std::unique_ptr<TextRenderer> text_;
+
+    Layout layout_;
+    Drag drag_ = Drag::None;
+    int dragDeck_ = 0;
+    int dragBand_ = 0;
+    bool audioOk_ = false;
+    float meter_ = 0.0f;
+
+    double scrubStartPos_ = 0.0;
+    int scrubStartX_ = 0;
+    bool pendingSync_[2] = {false, false};
+    bool synced_[2] = {false, false};
+    int cueHeldDeck_ = -1;              // deck whose CUE button is held (mouse)
+    bool cueKeyHeld_[2] = {false, false}; // keyboard C/V press state per deck
+
+    std::string musicDir_;
+    std::vector<std::string> browserTracks_;
+    int browserIndex_ = 0;
+    bool browserOpen_ = false;
+
+    // Hold START (mapped to 's') for 5 s to quit; a short tap still toggles sync.
+    bool startHeld_ = false;
+    bool startQuit_ = false;
+    unsigned int startDownMs_ = 0;
+
+    // Direct SDL game controller (device buttons; bypasses gptokeyb).
+    _SDL_GameController* pad_ = nullptr;
+    bool padL1_ = false, padL2_ = false, padR1_ = false, padR2_ = false;
+    bool padStart_ = false, padBack_ = false;
+    bool padStartPrev_ = false;
+    bool startAltHeld_ = false;  // START held: shoulders trim BPM
+    bool padL2Prev_ = false, padR2Prev_ = false;
+    bool exitComboHeld_ = false;
+    unsigned int exitComboMs_ = 0;
+
+    // One stick per deck. L3/R3 toggles the highlighted block between cursor
+    // mode (stick moves the highlight) and control mode (stick edits it).
+    // Blocks: 0 LOW, 1 MID, 2 VOL, 3 HIGH, 4 FILTER, 5-7 bottom row.
+    float faderV_[2] = {1.0f, 1.0f};   // 1.0 = 0 dB (centre)
+    float eqDb_[2][3] = {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    int cursorBlock_[2] = {0, 0};
+    bool controlActive_[2] = {false, false};
+    bool navLatch_[2] = {false, false};
+    bool muted_[2] = {false, false};
+    float preMuteVol_[2] = {1.0f, 1.0f};
+    unsigned int stickLastMs_ = 0;
+
+    // Accelerating browser scroll while D-pad up/down is held.
+    int browserHoldDir_ = 0;
+    unsigned int browserNextRepeatMs_ = 0;
+    int browserRepeatCount_ = 0;
+
+    // Exit: MENU (guide) = quit; hold SELECT ~1.5 s = quit; short SELECT = browser.
+    bool padGuideQuit_ = false;
+    bool backHeld_ = false, backQuit_ = false;
+    unsigned int backDownMs_ = 0;
+
+    // Background track loaders (decode off the UI thread so the browser stays live).
+    std::thread loader_[2];
+};
+
+} // namespace dj

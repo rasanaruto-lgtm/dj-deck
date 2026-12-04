@@ -1,0 +1,52 @@
+# LEGACY: DJ Deck reads the SDL GameController directly, so this gptokeyb map
+# is not used by the app. It is kept only because PortMaster tooling expects it.
+# DJ Deck controller map (gamepad -> keyboard)
+# D-pad right = play deck A
+# A           = play deck B
+# D-pad down  = cue deck A (hold to audition)
+# B           = cue deck B (hold to audition)
+# D-pad up    = sync deck A to deck B
+# X           = sync deck B to deck A
+# L1/L2       = scrub deck A (forward/back)
+# R1/R2       = scrub deck B (forward/back)
+# Y / SELECT  = song browser (open/close)
+# START       = hold 5 s to quit
+# MENU        = quit
+
+back = y
+guide = escape
+start = s
+
+a = w
+b = v
+x = d
+y = y
+
+up = a
+down = c
+left = \"
+right = q
+
+l1 = 1
+l2 = 2
+r1 = 3
+r2 = 4
+
+l3 = \"
+r3 = \"
+a_hk = \"
+b_hk = \"
+x_hk = \"
+y_hk = \"
+l1_hk = \"
+r1_hk = \"
+l2_hk = \"
+r2_hk = \"
+left_analog_up = \"
+left_analog_down = \"
+left_analog_left = \"
+left_analog_right = \"
+right_analog_up = \"
+right_analog_down = \"
+right_analog_left = \"
+right_analog_right = \"

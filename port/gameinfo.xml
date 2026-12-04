@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<gameList>
+  <game>
+    <path>./DJDeck.sh</path>
+    <name>DJ Deck</name>
+    <desc>Two-deck DJ mixer with pitch-preserving tempo sync, octave matching, jog nudge, CUE, a three-band limiter and a BPM-synced scratch pad.</desc>
+    <developer>rasanaruto-lgtm</developer>
+    <publisher>rasanaruto-lgtm</publisher>
+    <genre>Music</genre>
+    <players>1</players>
+  </game>
+</gameList>

@@ -1,0 +1,48 @@
+{
+    "version": 4,
+    "name": "djdeck.zip",
+    "items": [
+        "DJDeck.sh",
+        "djdeck/"
+    ],
+    "items_opt": null,
+    "attr": {
+        "title": "DJ Deck",
+        "porter": [
+            "rasanaruto-lgtm"
+        ],
+        "desc": "Two-deck DJ mixer with pitch-preserving tempo sync, octave matching, jog nudge, CUE, a three-band limiter and a BPM-synced scratch pad. Loads audio from djdeck/assets/music. Requires ffmpeg.",
+        "desc_md": "",
+        "inst": "Drop audio files into djdeck/assets/music (subfolders are scanned). The launcher loads the first two tracks into decks A and B. ffmpeg must be available on the device.",
+        "inst_md": "",
+        "genres": [
+            "Music"
+        ],
+        "image": {
+            "screenshot": null,
+            "covers": [],
+            "thumbnail": null,
+            "video": null
+        },
+        "rtr": false,
+        "exp": false,
+        "runtime": [],
+        "availability": "free",
+        "store": [],
+        "reqs": [],
+        "arch": [
+            "aarch64"
+        ],
+        "min_glibc": "2.38"
+    },
+    "files": {
+        "port.json": "djdeck/port.json",
+        "DJDeck.sh": "DJDeck.sh",
+        "djdeck/": "djdeck/"
+    },
+    "status": {
+        "source": "https://github.com/rasanaruto-lgtm/dj-deck",
+        "md5": null,
+        "status": "Installed"
+    }
+}
