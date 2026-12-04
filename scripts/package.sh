@@ -27,6 +27,21 @@ cp "$ROOT/assets/music/README.md" "$STAGE/assets/music/README.md"
 cp "$ROOT/port/port.json" "$ROOT/port/gameinfo.xml" "$ROOT/port/dj_deck.gptk" "$STAGE/"
 install -Dm755 "$ROOT/port/DJDeck.sh" "$DIST/DJDeck.sh"
 
+# Optional: bundle the device SDL libraries so the port does not depend on the
+# system SDL version. Point LIBS_DIR at a folder containing libSDL2*.so*.
+if [[ -n "${LIBS_DIR:-}" && -d "$LIBS_DIR" ]]; then
+  mkdir -p "$STAGE/libs.$ARCH"
+  cp -a "$LIBS_DIR"/libSDL2*.so* "$STAGE/libs.$ARCH/" 2>/dev/null || true
+  # The loader asks for the SONAME, not the dev symlink name.
+  [[ -f "$STAGE/libs.$ARCH/libSDL2.so" ]] && \
+    cp -f "$STAGE/libs.$ARCH/libSDL2.so" "$STAGE/libs.$ARCH/libSDL2-2.0.so.0"
+  [[ -f "$STAGE/libs.$ARCH/libSDL2_ttf.so" ]] && \
+    cp -f "$STAGE/libs.$ARCH/libSDL2_ttf.so" "$STAGE/libs.$ARCH/libSDL2_ttf-2.0.so.0"
+  # Keep only the SONAME-named copies (what the loader actually opens).
+  rm -f "$STAGE/libs.$ARCH/libSDL2.so" "$STAGE/libs.$ARCH/libSDL2_ttf.so"
+  echo "bundled SDL libs from $LIBS_DIR -> libs.$ARCH"
+fi
+
 python3 - "$DIST" <<'PY'
 import os, sys, zipfile
 dist = sys.argv[1]

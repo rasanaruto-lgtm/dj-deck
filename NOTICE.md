@@ -5,8 +5,9 @@ third-party components and assets.
 
 ## SDL2 and SDL2_ttf
 
-Licensed under the zlib licence. Not vendored in this repository; link against
-your platform's SDL2 and SDL2_ttf (or a device SDK).
+Licensed under the zlib licence. Not vendored in the source repository; release
+packages bundle the aarch64 SDL2/SDL2_ttf shared libraries in `libs.aarch64/` for
+convenience.
 
 - https://github.com/libsdl-org/SDL
 - https://github.com/libsdl-org/SDL_ttf

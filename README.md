@@ -30,6 +30,18 @@ packaged, armhf is untested (see [Building](#building)).
   while the final stage clamps. Master crossfader and gain exist in the engine
   (defaults are used in the UI).
 
+## Download
+
+Grab the packaged port from the
+[Releases](https://github.com/rasanaruto-lgtm/dj-deck/releases) page (asset
+`djdeck.zip`). Put `DJDeck.sh` in your ports folder and the `djdeck/` folder next
+to it, then add music.
+
+Compatibility: builds are **aarch64** and need **glibc >= 2.38** and **ffmpeg**.
+SDL2 and SDL2_ttf are bundled in the release, so the system SDL version does not
+matter. armhf / older-glibc devices need their own build (see
+[Roadmap](#roadmap--wanted)).
+
 ## Install (PortMaster handheld)
 
 A port package looks like this:
@@ -238,6 +250,18 @@ aligned with jog nudge.
 - Only aarch64 has been tested on hardware. The cut/scratch gestures are
   tunable but currently one fixed set.
 - Some UI layout below the watch bar is still being iterated on the device.
+
+## Roadmap / wanted
+
+- **4-channel output**: one output for cue headphones and a second output (USB-C
+  to headphone jack, or the built-in speakers) for the main mix, so you can
+  pre-listen on headphones while the crowd hears the master. The engine would
+  need a separate cue/mix path and a 4-channel audio device instead of the
+  current single stereo master.
+- **armhf build** for older PortMaster handhelds (current release is aarch64,
+  glibc >= 2.38).
+- More scratch gestures / per-pad configuration.
+- Finishing the lower UI layout pass.
 
 ## Credits and licences
 
