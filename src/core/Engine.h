@@ -29,6 +29,8 @@ public:
     void cueRelease(int deck) override;
     void nudge(int deck, int dir) override;
     void scratch(int deck, int dir) override;
+    void dubSiren(int deck, int dir, float intensity) override;
+    void dubSirenRelease(int deck) override;
     void setVolume(int deck, float v) override;
     void setTempo(int deck, double tempo) override;
     void setEq(int deck, int band, float db) override;

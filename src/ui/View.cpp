@@ -18,8 +18,9 @@ namespace ui {
 
 namespace {
 
-// Must match kScratchBlock in App.cpp (bottom-right grid block).
+// Must match kScratchBlock / kDubBlock in App.cpp.
 constexpr int kScratchBlockView = 7;
+constexpr int kDubBlockView = 1;
 
 SDL_Color sc(theme::Rgb c) { return SDL_Color{c.r, c.g, c.b, 255}; }
 
@@ -240,6 +241,37 @@ void drawScratchPad(SDL_Renderer* r, P& p, Rect box, bool cursor, bool active,
     p.pixel(msg, box.x + (box.w - mw) / 2, my, msgInk);
 }
 
+// Dub siren pad (deck A). Shows the held direction while it sounds.
+void drawDubPad(SDL_Renderer* r, P& p, Rect box, bool cursor, bool active,
+                bool sounding, int dir) {
+    const theme::Rgb face = active ? theme::text : theme::panel;
+    const theme::Rgb fg   = active ? theme::bg : theme::text;
+    const theme::Rgb sub  = active ? theme::bg : theme::textDim;
+
+    if (active) fillRect(r, Rect{box.x - 3, box.y - 3, box.w + 6, box.h + 6}, theme::text);
+    fillRect(r, box, face);
+    drawBorder(r, box, active ? theme::bg : theme::textDim);
+    if (cursor && !active) drawCursorBox(r, box);
+
+    const char* cap = "DUB";
+    const int cw = p.pixelW(cap);
+    p.pixel(cap, box.x + (box.w - cw) / 2, box.y + 4, sub);
+
+    const char* msg = "HOLD";
+    theme::Rgb msgInk = fg;
+    if (sounding) {
+        static const char* names[4] = {"UP", "DN", "LF", "RT"};
+        msg = names[(dir < 0 ? 0 : dir) & 3];
+        const int bandY = box.y + box.h / 2 - 10;
+        fillRect(r, Rect{box.x + 6, bandY, box.w - 12, 20},
+                 active ? theme::bg : theme::text);
+        msgInk = active ? theme::text : theme::bg;
+    }
+    const int mw = p.pixelW(msg);
+    const int my = box.y + box.h / 2 - p.pixelH() / 2;
+    p.pixel(msg, box.x + (box.w - mw) / 2, my, msgInk);
+}
+
 // Scrolling, zoomed waveform: fixed playhead at the strip centre, waveform
 // sliding left->right under it. Mirrored up (top half = deck A) / down (bottom
 // half = deck B) from the shared centerline, with beat + downbeat lines.
@@ -386,7 +418,13 @@ void drawDeck(SDL_Renderer* r, P& p, const DeckSnapshot& s, const DeckLayout& L,
 
     // Layout: left column HIGH / MID / LOW, centre FILTER, right fader.
     drawBlock(L.cell[0], 0, 2);     // HIGH
-    drawBlock(L.cell[1], 1, -1);    // empty (future)
+    if (idx == 0) {
+        drawDubPad(r, p, L.cell[1], !active && cursorBlock == kDubBlockView,
+                   active && cursorBlock == kDubBlockView,
+                   s.dubActive, s.dubDir);
+    } else {
+        drawBlock(L.cell[1], 1, -1); // deck B keeps this block free
+    }
     drawBlock(L.cell[2], 3, 1);     // MID
     drawBlock(L.cell[3], 4, 3);     // FILTER
     drawBlock(L.footer[0], 5, 0);   // LOW

@@ -85,6 +85,7 @@ const ScratchPoint kFlareGain[] = {{0.00, 1.0}, {0.28, 1.0}, {0.31, 0.0}};
 Deck::Deck(double sampleRate) : sr_(sampleRate) {
     stretcher_.configure(static_cast<int>(sr_));
     crossBuf_.resize(8192 * 2);
+    dub_.configure(sr_);
 }
 
 Deck::~Deck() {
@@ -259,13 +260,14 @@ void Deck::triggerScratch(int dir) {
 //   1 down  = chirp (slow forward open, quick backstroke cut)
 //   2 left  = reverse baby (back first)
 //   3 right = flare (two forward pushes with chopped backstrokes)
-void Deck::beginScratch(int dir) {
+void Deck::beginScratch(int dir, double rate) {
     if (dir < 0) dir = 0;
     if (dir > 3) dir = 3;
     scratchDirRun_ = dir;
 
-    double eff = bpm_.load(std::memory_order_relaxed) *
-                 tempo_.load(std::memory_order_relaxed);
+    // Use the exact playback rate (including the sync glide and jog nudge),
+    // not just the target tempo, so the gesture matches the deck's real BPM.
+    double eff = bpm_.load(std::memory_order_relaxed) * rate;
     if (!(eff > 0.0)) eff = 120.0;
     scratchDur_ = std::clamp(120.0 / eff, 0.35, 1.30); // two beats
 
@@ -468,6 +470,7 @@ void Deck::process(float* out, int frames) {
         fadeInFrames_ = 0;
         scratchSnap_ = false;
         std::fill(out, out + frames * 2, 0.0f);
+        mixDub(out, frames);
         return;
     }
 
@@ -493,7 +496,7 @@ void Deck::process(float* out, int frames) {
     // Scratch pad: consume a pending gesture from the UI here on the audio
     // thread, so its timing is sample-accurate.
     const int sreq = scratchReq_.exchange(-1, std::memory_order_relaxed);
-    if (sreq >= 0) beginScratch(sreq);
+    if (sreq >= 0) beginScratch(sreq, rate);
 
     // An active gesture reads around the nominal playhead and always returns to
     // it; `position_` keeps advancing at the normal rate underneath.
@@ -589,7 +592,14 @@ void Deck::process(float* out, int frames) {
     }
     smoothGain_ = g;
 
+    mixDub(out, frames);
+
     if (ended) playing_.store(false);
+}
+
+void Deck::mixDub(float* out, int frames) {
+    if (!dubEnabled_) return;
+    dub_.process(out, frames, volume_.load(std::memory_order_relaxed));
 }
 
 void Deck::togglePlay() {
@@ -726,6 +736,8 @@ DeckSnapshot Deck::snapshot() const {
     s.filter   = filter_.load();
     s.scratching = scratchOn_.load();
     s.scratchDir = scratchDirNow_.load();
+    s.dubActive = dubEnabled_ && dub_.sounding();
+    s.dubDir = dubEnabled_ ? dub_.liveDir() : -1;
     return s;
 }
 

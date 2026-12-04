@@ -35,6 +35,9 @@ struct DeckSnapshot {
     bool scratching = false; // scratch gesture currently sounding
     int  scratchDir = 0;     // 0 up, 1 down, 2 left, 3 right
 
+    bool dubActive = false;  // dub siren sounding (deck A)
+    int  dubDir = -1;        // 0 up, 1 down, 2 left, 3 right, -1 idle
+
     std::shared_ptr<const std::vector<WaveformPeak>> peaks;
     std::shared_ptr<const BeatGrid> grid;
 };
@@ -66,6 +69,10 @@ public:
     // 2 left, 3 right, each a different motion. Always returns to the nominal
     // playhead so the track stays in time.
     virtual void scratch(int deck, int dir) = 0;
+
+    // Dub siren (deck A): hold direction/intensity while the stick is deflected.
+    virtual void dubSiren(int deck, int dir, float intensity) = 0;
+    virtual void dubSirenRelease(int deck) = 0;
 
     virtual void setVolume(int deck, float v) = 0;
     virtual void setTempo(int deck, double tempo) = 0;

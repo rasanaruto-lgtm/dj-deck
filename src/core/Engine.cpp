@@ -14,6 +14,7 @@ Engine::Engine(const AudioFormat& fmt)
     tmpA_.resize(kMaxBlock * 2);
     tmpB_.resize(kMaxBlock * 2);
     limiter_.configure(fmt.sampleRate);
+    a_.setDubEnabled(true); // dub siren lives on deck A for now
 }
 
 Deck& Engine::deckRef(int index) { return index == 0 ? a_ : b_; }
@@ -66,6 +67,10 @@ void Engine::cuePress(int deck) { deckRef(deck).cuePress(); }
 void Engine::cueRelease(int deck) { deckRef(deck).cueRelease(); }
 void Engine::nudge(int deck, int dir) { deckRef(deck).setNudge(dir); }
 void Engine::scratch(int deck, int dir) { deckRef(deck).triggerScratch(dir); }
+void Engine::dubSiren(int deck, int dir, float intensity) {
+    deckRef(deck).dubSiren(dir, intensity);
+}
+void Engine::dubSirenRelease(int deck) { deckRef(deck).dubSirenRelease(); }
 void Engine::setVolume(int deck, float v) { deckRef(deck).setVolume(v); }
 void Engine::setTempo(int deck, double tempo) { deckRef(deck).setTempo(tempo); }
 void Engine::setEq(int deck, int band, float db) { deckRef(deck).setEq(band, db); }

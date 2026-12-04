@@ -58,6 +58,9 @@ int blockParam(int block) {
 // (bottom-right). In control mode the stick flicks trigger scratches.
 constexpr int kScratchBlock = 7;
 
+// Deck A's empty block right of HIGH is the dub siren pad.
+constexpr int kDubBlock = 1;
+
 }
 
 App::App() = default;
@@ -672,6 +675,9 @@ void App::toggleMute(int deck) {
 }
 
 void App::toggleControl(int deck) {
+    // Leaving the dub pad must drop the gate so the siren releases.
+    if (controlActive_[deck] && deck == 0 && cursorBlock_[deck] == kDubBlock)
+        engine_->dubSirenRelease(0);
     controlActive_[deck] = !controlActive_[deck];
     // Require the stick to return to centre before cursor navigation resumes,
     // so releasing control while still deflected does not jump the highlight.
@@ -772,6 +778,7 @@ void App::applySticks() {
     if (!pad_ || browserOpen_) {
         stickLastMs_ = 0;
         navLatch_[0] = navLatch_[1] = false;
+        if (engine_) engine_->dubSirenRelease(0);
         return;
     }
 
@@ -848,8 +855,20 @@ void App::applySticks() {
                      deck == 0 ? 'A' : 'B', dir);
     };
 
+    // Dub siren: continuous while the stick is held, release at centre.
+    auto dubPad = [&](int deck, float x, float y) {
+        if (deck != 0) return;
+        const float mag = std::max(std::fabs(x), std::fabs(y));
+        if (mag < 0.20f) { engine_->dubSirenRelease(0); return; }
+        int dir;
+        if (std::fabs(x) > std::fabs(y)) dir = x > 0.0f ? 3 : 2; // right/left
+        else dir = y > 0.0f ? 0 : 1;                             // up/down
+        engine_->dubSiren(0, dir, std::min(1.0f, mag));
+    };
+
     if (controlActive_[0]) {
-        if (cursorBlock_[0] == kScratchBlock) scratchFlick(0, lx, ly);
+        if (cursorBlock_[0] == kDubBlock) dubPad(0, lx, ly);
+        else if (cursorBlock_[0] == kScratchBlock) scratchFlick(0, lx, ly);
         else adjust(0, ly);
     } else {
         navigate(0, lx, ly);

@@ -39,5 +39,12 @@ separate volume curve for crossfader cuts) was informed by:
 - fynv/Scratcher (GPL-2.0): https://github.com/fynv/Scratcher
 - Galactable/cut (CC0-1.0): https://github.com/Galactable/cut
 
-No source code from those projects is included here; only the general idea was
-used, and all scratch gestures in this project are original.
+The dub siren was informed by:
+
+- ChrisBall/Dub-Siren-Files: https://github.com/ChrisBall/Dub-Siren-Files
+- lonesoulsurfer/Medusa Sound Effects Modular Synth (MIT):
+  https://github.com/lonesoulsurfer/Medusa_Sound_Effects_Modular_Synth
+
+No source code from those projects is included here; only the general design
+was used, and all scratch gestures and the dub siren implementation in this
+project are original.
