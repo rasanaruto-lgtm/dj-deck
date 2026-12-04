@@ -257,7 +257,8 @@ aligned with jog nudge.
   to headphone jack, or the built-in speakers) for the main mix, so you can
   pre-listen on headphones while the crowd hears the master. The engine would
   need a separate cue/mix path and a 4-channel audio device instead of the
-  current single stereo master.
+  current single stereo master. Tracked in
+  [#1](https://github.com/rasanaruto-lgtm/dj-deck/issues/1).
 - **armhf build** for older PortMaster handhelds (current release is aarch64,
   glibc >= 2.38).
 - More scratch gestures / per-pad configuration.
