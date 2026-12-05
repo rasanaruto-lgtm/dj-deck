@@ -14,10 +14,9 @@ packaged, armhf is untested (see [Building](#building)).
 - Two independent decks, each decoding through the `ffmpeg` CLI
   (wav/mp3/flac/ogg/opus/m4a/aac/aiff/wma).
 - **Tempo sync** with CDJ-style **jog nudge**. Tiny drift/nudges use smooth
-  varispeed; real tempo changes use the **SoundTouch** keylock engine (the
-  low-power engine Mixxx ships as its fallback; QuickSeek on, pitch preserved).
-  On the RG35XX H SoundTouch has ~3x real-time headroom; Rubber Band's Faster
-  engine measured ~1.4x per deck and caused audio-callback underruns here.
+  varispeed; real tempo changes use **Rubber Band** by default (Mixxx's
+  preferred keylock engine, R2/Faster). SoundTouch is selectable with
+  `keylock.txt` containing `soundtouch` if Rubber Band is too heavy.
   Loops and slips map the source through the keylock when keylocked, so
   they keep the same pitch; at 1x they use the direct read for exact timing.
 - Background **beat analysis** (BPM + beat/downbeat grid) from a bundled port of
@@ -288,7 +287,7 @@ src/
     Engine.cpp/.h          mixes two Decks, crossfader, master gain, limiter
     Deck.cpp/.h            one turntable: decode, transport, cue, nudge, EQ,
                            gain, scratch gestures, dub siren mix
-    TimeStretcher.cpp/.h   SoundTouch keylock (QuickSeek; Mixxx fallback engine)
+    TimeStretcher.cpp/.h   Rubber Band keylock (default) / SoundTouch (fallback)
     DubSiren.cpp/.h        saw+sub siren, sine LFO, low-pass, tape echo, reverb
     Equalizer.h            per-deck low/mid/high + bipolar LP/HP filter
     ModFx.h                per-deck tempo-synced delay + reverb
