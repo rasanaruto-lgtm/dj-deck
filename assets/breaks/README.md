@@ -9,5 +9,6 @@ Name files with the BPM, e.g.:
     break_174_bpm.mp3
     LTJ_165.wav
 
-If no BPM is found in the filename, 170 BPM is assumed. Audio files are not
-committed to this repository.
+BPM may also be in a parent folder name, e.g. `Drum Loops/Apache 165.5/Apache 01.wav`.
+If no BPM is found anywhere, 170 BPM is assumed. Audio files are not committed
+to this repository.

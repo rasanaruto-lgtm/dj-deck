@@ -30,8 +30,8 @@ packaged, armhf is untested (see [Building](#building)).
   strength shape it. See [Controls](#controls).
 - **Break pad** (deck B): hold **R3** on the block right of HIGH to loop a
   random jungle break from `assets/breaks`, tempo-matched to the last deck
-  that started playing. BPM comes from the filename; playback is varispeed (pitch follows, like pitching a
-  break).
+  that started playing. BPM comes from the filename or parent folder; playback
+  is varispeed (pitch follows, like pitching a break).
 - **CUE** audition, **PLAY**, **SYNC** with octave folding (e.g. 70 -> 140 to
   match the other deck), and a recursive **track browser**.
 - Zero-latency **three-band master limiter** with a level meter that turns red
@@ -128,8 +128,8 @@ playing exactly in time.
 
 **Break pad (deck B, block right of HIGH):** select **BREAKS** and hold **R3**
 to loop a random file from `assets/breaks`; release to stop. The BPM is read
-from the filename (`170bpm_break.wav`, `break_174_bpm.mp3`, `LTJ_165`); 170 is
-the fallback. It beatmatches to the **last deck that started playing** (or the
+from the filename or the parent folder (e.g. `Drum Loops/Apache 165.5/...`);
+170 is the fallback. It beatmatches to the **last deck that started playing** (or the
 other deck if that one is stopped, then 170), and keeps following it while held.
 Playback is varispeed, so the pitch follows like pitching a break. It plays on
 the master bus, independent of deck B.

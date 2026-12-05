@@ -27,30 +27,46 @@ bool isAudioExt(const std::string& ext) {
 
 } // namespace
 
-double BreakPad::parseBpm(const std::string& path) {
-    const std::string name =
-        lower(std::filesystem::path(path).filename().string());
+namespace {
 
+double findBpmInName(const std::string& lowerName) {
     static const std::regex bpmRe(
-        R"((\d{2,3})\s*[-_ ]*\s*bpm|bpm\s*[-_ ]*\s*(\d{2,3}))",
+        R"((\d{2,3}(?:\.\d+)?)\s*[-_ ]*\s*bpm|bpm\s*[-_ ]*\s*(\d{2,3}(?:\.\d+)?))",
         std::regex::icase);
     std::smatch m;
-    if (std::regex_search(name, m, bpmRe)) {
+    if (std::regex_search(lowerName, m, bpmRe)) {
         try {
-            const int v = std::stoi(m[1].matched ? m[1].str() : m[2].str());
-            if (v >= 60 && v <= 220) return v;
+            const double v = std::stod(m[1].matched ? m[1].str() : m[2].str());
+            if (v >= 60.0 && v <= 220.0) return v;
         } catch (...) {
         }
     }
-
-    static const std::regex numRe(R"((\d{2,3}))");
-    for (std::sregex_iterator it(name.begin(), name.end(), numRe), end;
+    static const std::regex numRe(R"((\d{2,3}(?:\.\d+)?))");
+    for (std::sregex_iterator it(lowerName.begin(), lowerName.end(), numRe), end;
          it != end; ++it) {
         try {
-            const int v = std::stoi(it->str());
-            if (v >= 60 && v <= 220) return v;
+            const double v = std::stod(it->str());
+            if (v >= 60.0 && v <= 220.0) return v;
         } catch (...) {
         }
+    }
+    return 0.0;
+}
+
+} // namespace
+
+double BreakPad::parseBpm(const std::string& path) {
+    const std::filesystem::path p(path);
+
+    // 1) the file name, 2) up to three parent folder names. This pack stores
+    // BPM in folders such as "Drum Loops/Apache 165.5/Apache 01.wav".
+    double v = findBpmInName(lower(p.filename().string()));
+    if (v > 0.0) return v;
+    std::filesystem::path dir = p.parent_path();
+    for (int level = 0; level < 3 && !dir.empty(); ++level) {
+        v = findBpmInName(lower(dir.filename().string()));
+        if (v > 0.0) return v;
+        dir = dir.parent_path();
     }
     return 170.0; // jungle default
 }
@@ -142,7 +158,7 @@ void BreakPad::press(double targetBpm) {
     }
     active_.store(true);
     loading_.store(false);
-    std::fprintf(stderr, "breaks: %s  %.0f bpm -> %.0f (rate %.2fx)\n",
+    std::fprintf(stderr, "breaks: %s  %.1f bpm -> %.0f (rate %.2fx)\n",
                  name_.c_str(), breakBpm, target, ratio);
 }
 
