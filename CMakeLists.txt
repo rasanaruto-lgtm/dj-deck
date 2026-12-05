@@ -45,6 +45,7 @@ add_executable(dj_deck
   src/main.cpp
   src/core/BreakPad.cpp
   src/core/Deck.cpp
+  src/core/TimeStretcher.cpp
   src/core/DubSiren.cpp
   src/core/Engine.cpp
   src/decode/AudioFile.cpp

@@ -121,6 +121,8 @@ float readCubic(const std::vector<float>& s, long long fc, double p, int ch) {
 } // namespace
 
 Deck::Deck(double sampleRate) : sr_(sampleRate) {
+    stretcher_.configure(static_cast<int>(sr_));
+    crossBuf_.resize(8192 * 2);
     mod_.configure(sr_);
     scratchBuf_.resize(8192 * 2);
 }
@@ -470,6 +472,8 @@ void Deck::process(float* out, int frames) {
         if (sp < 0.0) sp = 0.0;
         if (fc > 0 && sp > static_cast<double>(fc)) sp = static_cast<double>(fc);
         position_.store(sp);
+        stretcher_.reset(sp);
+        stretching_ = false;
         loopActive_.store(false, std::memory_order_relaxed);
         loopOn_ = false;
         slipActive_.store(false, std::memory_order_relaxed);
@@ -516,6 +520,7 @@ void Deck::process(float* out, int frames) {
             if (sp < 0.0) sp = 0.0;
             if (sp > static_cast<double>(fc)) sp = static_cast<double>(fc);
             position_.store(sp);
+            if (stretching_) stretcher_.reset(sp);
         } else {
             scrubHold_ = 0.0;
         }
@@ -583,6 +588,7 @@ void Deck::process(float* out, int frames) {
             written = renderScratch(samples, fc, out, frames, rate);
         }
         // Hand back to the normal path at exactly the nominal position.
+        if (stretching_) stretcher_.reset(position_.load(std::memory_order_relaxed));
     }
 
     // The scratch replaces the track for its frames; keep that region silent
@@ -593,15 +599,49 @@ void Deck::process(float* out, int frames) {
     const int rem = frames - written;
     if (rem > 0) {
         float* dst = out + written * 2;
-        // Clean varispeed: read the track at `rate`, with cubic interpolation.
-        // This is the classic turntable behaviour (pitch follows speed) and
-        // avoids all WSOLA smearing/comb artefacts when a track is sped up.
-        const double pos = position_.load(std::memory_order_relaxed);
-        const double end =
-            (!loopOn_ && !slipOn_ && rate == 1.0 && pos == std::floor(pos))
-                ? renderDirectUnity(samples, fc, pos, dst, rem, ended)
-                : renderDirect(samples, fc, pos, rate, dst, rem, ended);
-        position_.store(end, std::memory_order_relaxed);
+        // Small drift/nudge uses clean varispeed; real tempo changes use the
+        // WSOLA keylock. Loops and slips always use the direct read so their
+        // timing stays exact.
+        const bool useStretch =
+            !loopOn_ && !slipOn_ && std::fabs(rateSmooth_ - 1.0) >= 0.02;
+        if (!useStretch) {
+            stretching_ = false;
+            const double pos = position_.load(std::memory_order_relaxed);
+            const double end =
+                (!loopOn_ && !slipOn_ && rate == 1.0 && pos == std::floor(pos))
+                    ? renderDirectUnity(samples, fc, pos, dst, rem, ended)
+                    : renderDirect(samples, fc, pos, rate, dst, rem, ended);
+            position_.store(end, std::memory_order_relaxed);
+        } else {
+            if (!stretching_) {
+                const double pos = position_.load(std::memory_order_relaxed);
+                bool directEnded = false;
+                if (crossBuf_.size() >= static_cast<size_t>(rem) * 2)
+                    renderDirect(samples, fc, pos, rate, crossBuf_.data(), rem,
+                                 directEnded);
+                stretcher_.reset(pos);
+                stretching_ = true;
+                stretcher_.process(samples.data(), fc, rate, dst, rem);
+                if (crossBuf_.size() >= static_cast<size_t>(rem) * 2) {
+                    const int fadeN = std::min(rem, static_cast<int>(sr_ * 0.010));
+                    for (int i = 0; i < fadeN; ++i) {
+                        const float a = static_cast<float>(i + 1) /
+                                        static_cast<float>(std::max(1, fadeN));
+                        dst[i * 2]     = crossBuf_[i * 2]     * (1.0f - a) +
+                                         dst[i * 2]     * a;
+                        dst[i * 2 + 1] = crossBuf_[i * 2 + 1] * (1.0f - a) +
+                                         dst[i * 2 + 1] * a;
+                    }
+                }
+            } else {
+                stretcher_.process(samples.data(), fc, rate, dst, rem);
+            }
+            position_.store(stretcher_.positionFrames(), std::memory_order_relaxed);
+            if (stretcher_.ended()) {
+                ended = true;
+                position_.store(static_cast<double>(fc), std::memory_order_relaxed);
+            }
+        }
     }
 
     // After a cut/snap, ease the live playback back in so the jump is silent.

@@ -11,6 +11,7 @@
 #include "BeatGrid.h"
 #include "Equalizer.h"
 #include "ModFx.h"
+#include "TimeStretcher.h"
 
 namespace dj {
 
@@ -168,6 +169,9 @@ private:
     bool eqWasNeutral_ = true;
     float smoothGain_ = 0.0f;
     double rateSmooth_ = 1.0;   // audio-thread tempo glide (sync = smooth)
+    TimeStretcher stretcher_;
+    std::vector<float> crossBuf_;
+    bool stretching_ = false;
     std::vector<float> scratchBuf_; // scratch is mixed after EQ/filter
     double scrubHold_ = 0.0;    // seconds of held scrub (accelerates)
 

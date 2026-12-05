@@ -723,26 +723,40 @@ void App::onPadButton(int button, bool down) {
                 padR2_ = false;
             }
             break;
-        case SDL_CONTROLLER_BUTTON_LEFTSTICK: { // L3: hold deck A control
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK: { // L3: hold to adjust, tap to zero
             const unsigned int now = SDL_GetTicks();
             if (down) {
                 if (!browserOpen_) {
                     if (cursorBlock_[0] == kFilterBlock &&
                         now - lastTapUpMs_[0] < 350) {
+                        filterResetPending_[0] = false;
                         filterLocked_[0] = !filterLocked_[0];
                         endControl(0);
                         lastTapUpMs_[0] = 0;
                     } else {
                         beginControl(0);
+                        tapBlock_[0] = cursorBlock_[0];
+                        tapMoved_[0] = false;
+                        tapDownMs_[0] = now;
                     }
                 }
             } else {
+                const bool quick = controlActive_[0] && !tapMoved_[0] &&
+                                   (now - tapDownMs_[0] < 350);
+                if (quick) {
+                    if (tapBlock_[0] == kFilterBlock) {
+                        filterResetPending_[0] = true;
+                        filterResetAt_[0] = now + 300;
+                    } else {
+                        resetBlock(0, tapBlock_[0]);
+                    }
+                }
                 endControl(0);
                 lastTapUpMs_[0] = now;
             }
             break;
         }
-        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: { // R3: hold deck B control / breaks
+        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: { // R3: hold to adjust, tap to zero
             const unsigned int now = SDL_GetTicks();
             if (down) {
                 if (!browserOpen_ && cursorBlock_[1] == kBreaksBlock &&
@@ -751,15 +765,29 @@ void App::onPadButton(int button, bool down) {
                 } else if (!browserOpen_) {
                     if (cursorBlock_[1] == kFilterBlock &&
                         now - lastTapUpMs_[1] < 350) {
+                        filterResetPending_[1] = false;
                         filterLocked_[1] = !filterLocked_[1];
                         endControl(1);
                         lastTapUpMs_[1] = 0;
                     } else {
                         beginControl(1);
+                        tapBlock_[1] = cursorBlock_[1];
+                        tapMoved_[1] = false;
+                        tapDownMs_[1] = now;
                     }
                 }
             } else {
                 if (breakHeld_) { breakHeld_ = false; engine_->breakRelease(); }
+                const bool quick = controlActive_[1] && !tapMoved_[1] &&
+                                   (now - tapDownMs_[1] < 350);
+                if (quick) {
+                    if (tapBlock_[1] == kFilterBlock) {
+                        filterResetPending_[1] = true;
+                        filterResetAt_[1] = now + 300;
+                    } else {
+                        resetBlock(1, tapBlock_[1]);
+                    }
+                }
                 endControl(1);
                 lastTapUpMs_[1] = now;
             }
@@ -875,6 +903,36 @@ void App::endControl(int deck) {
 void App::toggleControl(int deck) {
     if (controlActive_[deck]) endControl(deck);
     else beginControl(deck);
+}
+
+void App::resetBlock(int deck, int block) {
+    switch (block) {
+        case 0: eqDb_[deck][2] = 0.0f; engine_->setEq(deck, 2, 0.0f); break; // HIGH
+        case 3: eqDb_[deck][1] = 0.0f; engine_->setEq(deck, 1, 0.0f); break; // MID
+        case 5: eqDb_[deck][0] = 0.0f; engine_->setEq(deck, 0, 0.0f); break; // LOW
+        case 2:
+            faderV_[deck] = 0.0f;
+            muted_[deck] = false;
+            engine_->setVolume(deck, 0.0f);
+            break;
+        case 4:
+            engine_->setFilter(deck, 0.0f);
+            engine_->setDelay(deck, 0.0f);
+            engine_->setReverb(deck, 0.0f);
+            filterLocked_[deck] = false;
+            break;
+        case 1:
+            if (deck == 0) {
+                engine_->dubSirenRelease(0);
+            } else {
+                breakHeld_ = false;
+                engine_->breakRelease();
+            }
+            break;
+        case 6: engine_->clearSlip(deck); break;
+        case 7: break; // scratch has no persistent parameter
+        default: break;
+    }
 }
 
 void App::adjustBpm(int deck, int delta) {
@@ -1015,6 +1073,13 @@ void App::updatePadExit(bool& quit) {
         comboQuit_ = true;
         quit = true;
     }
+
+    for (int d = 0; d < IAudioEngine::DeckCount; ++d) {
+        if (filterResetPending_[d] && now >= filterResetAt_[d]) {
+            resetBlock(d, kFilterBlock);
+            filterResetPending_[d] = false;
+        }
+    }
 }
 
 void App::applySticks() {
@@ -1102,14 +1167,15 @@ void App::applySticks() {
     // Bipolar filter: stick left = low-pass, centre = open, right = high-pass.
     // Absolute position; L3/R3 while deflected latches it and leaves control.
     auto filterPad = [&](int deck, float x, float y) {
-        if (filterLocked_[deck]) {
-            if (std::fabs(x) <= 0.15f && std::fabs(y) <= 0.15f) return;
-            filterLocked_[deck] = false;
+        const float ax = std::fabs(x), ay = std::fabs(y);
+        if (ax < 0.15f && ay < 0.15f) return; // centred stick changes nothing
+        filterLocked_[deck] = false;
+        if (ax >= 0.15f) engine_->setFilter(deck, std::clamp(x, -1.0f, 1.0f));
+        if (ay >= 0.15f) {
+            const float uy = std::clamp(y, -1.0f, 1.0f);
+            engine_->setDelay(deck, std::max(0.0f, uy));
+            engine_->setReverb(deck, std::max(0.0f, -uy));
         }
-        const float uy = std::clamp(y, -1.0f, 1.0f);
-        engine_->setFilter(deck, std::clamp(x, -1.0f, 1.0f));
-        engine_->setDelay(deck, std::max(0.0f, uy));
-        engine_->setReverb(deck, std::max(0.0f, -uy));
     };
 
     // Slip roll: while L3/R3 is held, a stick direction picks a beat length and
@@ -1151,6 +1217,11 @@ void App::applySticks() {
         else dir = y > 0.0f ? 0 : 1;                             // up/down
         engine_->dubSiren(0, dir, std::min(1.0f, mag));
     };
+
+    if (controlActive_[0] && (std::fabs(lx) > 0.15f || std::fabs(ly) > 0.15f))
+        tapMoved_[0] = true;
+    if (controlActive_[1] && (std::fabs(rx) > 0.15f || std::fabs(ry) > 0.15f))
+        tapMoved_[1] = true;
 
     if (controlActive_[0]) {
         if (cursorBlock_[0] == kDubBlock) dubPad(0, lx, ly);

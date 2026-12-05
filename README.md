@@ -13,9 +13,9 @@ packaged, armhf is untested (see [Building](#building)).
 
 - Two independent decks, each decoding through the `ffmpeg` CLI
   (wav/mp3/flac/ogg/opus/m4a/aac/aiff/wma).
-- **Tempo sync** with CDJ-style **jog nudge**. Tempo changes use a clean
-  varispeed read (like a turntable) with cubic interpolation: the pitch follows
-  the speed. There is no WSOLA/keylock smearing.
+- **Tempo sync** with CDJ-style **jog nudge**. Tiny drift/nudges use smooth
+  varispeed; real tempo changes use a **75%-overlap WSOLA keylock** (pitch
+  preserved). Loops and slips use the direct read so their timing stays exact.
 - Background **beat analysis** (BPM + beat/downbeat grid) from a bundled port of
   brick-cdj's detector with kissfft.
 - Per-deck **low/mid/high EQ**, a **bipolar low-pass/high-pass filter** with a
@@ -122,10 +122,10 @@ HIGH is the **BREAKS** pad.
 In **cursor mode** the current block has a thick black outline and the stick
 moves the highlight. **Hold L3/R3** to control the highlighted block: it inverts
 to black/bright green and the stick adjusts it. Release L3/R3 to stop controlling
-it (the value stays). The fader, EQ, dub, scratch and slip work this way — the
-control is momentary. The **FILTER** block (filter + delay + reverb) can also be
-**locked**: a quick double-tap of L3/R3 lights the padlock and leaves it latched;
-hold L3/R3 and move the stick to take control back (the lock clears).
+it (the value stays). A **quick tap of L3/R3 with the stick centred zeroes that
+block**: EQ → 0 dB, FILTER → filter/delay/reverb off, fader → 0, dub/break/slip
+→ off. The **FILTER** block can also be **locked**: a quick double-tap of L3/R3
+lights the padlock; a single tap zeroes it; hold and move to take control back.
 
 **Filter / dub FX (centre block, both decks):** the stick is absolute —
 **left/right = low-pass / high-pass**, **up = tempo-synced delay** (dotted
@@ -284,6 +284,7 @@ src/
     Engine.cpp/.h          mixes two Decks, crossfader, master gain, limiter
     Deck.cpp/.h            one turntable: decode, transport, cue, nudge, EQ,
                            gain, scratch gestures, dub siren mix
+    TimeStretcher.cpp/.h   WSOLA 21 ms / 75% overlap keylock
     DubSiren.cpp/.h        saw+sub siren, sine LFO, low-pass, tape echo, reverb
     Equalizer.h            per-deck low/mid/high + bipolar LP/HP filter
     ModFx.h                per-deck tempo-synced delay + reverb
@@ -362,14 +363,16 @@ aligned with jog nudge.
   tunable but currently one fixed set.
 - The dub siren is on deck A only for now; deck B's matching block is free.
 - The breaks pad is varispeed (pitch follows the tempo). Non-WAV breaks fall
-  back to ffmpeg in the background.
-- All deck tempo changes are varispeed; the pitch follows the speed. There is
-  no keylock stage any more (the old WSOLA made fast tracks sound bad).
+  back to ffmpeg in the background. The device breaks folder was trimmed to the
+  Programmed Loops set; the app loops whatever WAVs are left there.
+- Small tempo drift/nudges are varispeed; larger changes use the new WSOLA
+  keylock. Loops/slips bypass it for exact timing.
 - The browser analyze-all runs at 22.05 kHz over 45 s segments with 3 workers;
   a large library still takes a little while, but it is background and can be
   cancelled. The persistent per-track cache (BPM + grid) makes sorting and deck
   loads instant afterwards.
-- Delay/reverb/filter share the centre pad; the bottom-middle block is free.
+- Delay/reverb/filter share the centre pad; the bottom-middle block is the slip
+  roll.
 - Jungle breaks are not included in the repo/release; drop them in
   `assets/breaks` with the BPM in the filename.
 - Some UI layout below the watch bar is still being iterated on the device.

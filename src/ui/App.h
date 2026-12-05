@@ -48,6 +48,7 @@ private:
     void beginControl(int deck);
     void endControl(int deck);
     void toggleControl(int deck);
+    void resetBlock(int deck, int block);
     void startBreak();
     void togglePlayDeck(int deck);
     double breakTargetBpm(const DeckSnapshot& a, const DeckSnapshot& b) const;
@@ -142,6 +143,11 @@ private:
     bool muted_[2] = {false, false};
     bool filterLocked_[2] = {false, false};
     unsigned int lastTapUpMs_[2] = {0, 0}; // FILTER double-tap = latch
+    bool tapMoved_[2] = {false, false};
+    unsigned int tapDownMs_[2] = {0, 0};
+    int tapBlock_[2] = {-1, -1};
+    bool filterResetPending_[2] = {false, false};
+    unsigned int filterResetAt_[2] = {0, 0};
     double slipStart_[2] = {0.0, 0.0};
     double slipBeats_[2] = {0.0, 0.0};
     int lastStartedDeck_ = -1;
