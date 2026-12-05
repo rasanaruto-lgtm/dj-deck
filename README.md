@@ -18,7 +18,8 @@ packaged, armhf is untested (see [Building](#building)).
   low-power engine Mixxx ships as its fallback; QuickSeek on, pitch preserved).
   On the RG35XX H SoundTouch has ~3x real-time headroom; Rubber Band's Faster
   engine measured ~1.4x per deck and caused audio-callback underruns here.
-  Loops and slips use the direct read so their timing stays exact.
+  Loops and slips map the source through the keylock when keylocked, so
+  they keep the same pitch; at 1x they use the direct read for exact timing.
 - Background **beat analysis** (BPM + beat/downbeat grid) from a bundled port of
   brick-cdj's detector with kissfft.
 - Per-deck **low/mid/high EQ**, a **bipolar low-pass/high-pass filter** with a
@@ -369,7 +370,8 @@ aligned with jog nudge.
   back to ffmpeg in the background. The device breaks folder was trimmed to the
   Programmed Loops set; the app loops whatever WAVs are left there.
 - Small tempo drift/nudges are varispeed; larger changes use SoundTouch
-  keylock. Loops/slips bypass it for exact timing. The audio buffer is 512
+  keylock. Loops/slips are source-mapped through the keylock when keylocked so
+  they keep its pitch; at 1x they read directly. The audio buffer is 512
   frames to leave the keylock enough callback headroom (override with
   DJ_AUDIO_BUFFER).
 - The browser analyze-all runs at 22.05 kHz over 45 s segments with 3 workers;

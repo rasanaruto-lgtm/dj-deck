@@ -45,8 +45,31 @@ void TimeStretcher::process(const float* src, long long srcFrames, double tempo,
 
         if (inputPos_ < srcFrames) {
             const long long remain = srcFrames - inputPos_;
-            const uint feed = static_cast<uint>(std::min<long long>(remain, 4096));
-            st_.putSamples(src + inputPos_ * 2, feed);
+            const uint feed = static_cast<uint>(std::min<long long>(remain, 2048));
+            auto at = [&](double p, int ch) -> float {
+                if (p < 0.0) p = 0.0;
+                if (p >= static_cast<double>(srcFrames - 1))
+                    return src[(srcFrames - 1) * 2 + ch];
+                const long long i = static_cast<long long>(p);
+                const double f = p - static_cast<double>(i);
+                return static_cast<float>(src[i * 2 + ch] * (1.0 - f) +
+                                          src[(i + 1) * 2 + ch] * f);
+            };
+            for (uint i = 0; i < feed; ++i) {
+                double p = static_cast<double>(inputPos_ + i);
+                if (slipOn_ && slipEnd_ > slipStart_ + 1.0) {
+                    double d = p - slipStart_;
+                    if (d < 0.0) d = 0.0;
+                    p = slipStart_ + std::fmod(d, slipEnd_ - slipStart_);
+                } else if (loopOn_ && loopEnd_ > loopStart_ + 1.0) {
+                    double d = p - loopStart_;
+                    if (d < 0.0) d = 0.0;
+                    p = loopStart_ + std::fmod(d, loopEnd_ - loopStart_);
+                }
+                feed_[i * 2]     = at(p, 0);
+                feed_[i * 2 + 1] = at(p, 1);
+            }
+            st_.putSamples(feed_, feed);
             inputPos_ += feed;
         } else {
             if (!flushed_) { st_.flush(); flushed_ = true; }
@@ -58,7 +81,13 @@ void TimeStretcher::process(const float* src, long long srcFrames, double tempo,
         out[i * 2] = 0.0f;
         out[i * 2 + 1] = 0.0f;
     }
-    nominal_ = static_cast<double>(inputPos_);
+    double pos = static_cast<double>(inputPos_);
+    if (loopOn_ && loopEnd_ > loopStart_ + 1.0) {
+        double d = pos - loopStart_;
+        if (d < 0.0) d = 0.0;
+        pos = loopStart_ + std::fmod(d, loopEnd_ - loopStart_);
+    }
+    nominal_ = pos;
 }
 
 } // namespace dj

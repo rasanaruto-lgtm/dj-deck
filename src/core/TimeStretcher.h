@@ -16,6 +16,15 @@ public:
     double positionFrames() const { return nominal_; }
     bool ended() const { return ended_; }
 
+    // Map the source read position through a loop or slip segment so the
+    // keylocked output loops instead of falling back to pitched-up PCM.
+    void setLoop(double start, double end, bool on) {
+        loopStart_ = start; loopEnd_ = end; loopOn_ = on;
+    }
+    void setSlip(double start, double end, bool on) {
+        slipStart_ = start; slipEnd_ = end; slipOn_ = on;
+    }
+
 private:
     soundtouch::SoundTouch st_;
     long long inputPos_ = 0;
@@ -23,6 +32,10 @@ private:
     double tempo_ = 1.0;
     bool ended_ = false;
     bool flushed_ = false;
+    double loopStart_ = 0.0, loopEnd_ = 0.0;
+    double slipStart_ = 0.0, slipEnd_ = 0.0;
+    bool loopOn_ = false, slipOn_ = false;
+    float feed_[8192] = {0};
 };
 
 } // namespace dj

@@ -602,8 +602,7 @@ void Deck::process(float* out, int frames) {
         // Small drift/nudge uses clean varispeed; real tempo changes use the
         // WSOLA keylock. Loops and slips always use the direct read so their
         // timing stays exact.
-        const bool useStretch =
-            !loopOn_ && !slipOn_ && std::fabs(rateSmooth_ - 1.0) >= 0.02;
+        const bool useStretch = std::fabs(rateSmooth_ - 1.0) >= 0.02;
         if (!useStretch) {
             stretching_ = false;
             const double pos = position_.load(std::memory_order_relaxed);
@@ -613,6 +612,8 @@ void Deck::process(float* out, int frames) {
                     : renderDirect(samples, fc, pos, rate, dst, rem, ended);
             position_.store(end, std::memory_order_relaxed);
         } else {
+            stretcher_.setLoop(loopStartF_, loopEndF_, loopOn_);
+            stretcher_.setSlip(slipStartF_, slipStartF_ + slipLenF_, slipOn_);
             if (!stretching_) {
                 const double pos = position_.load(std::memory_order_relaxed);
                 bool directEnded = false;
