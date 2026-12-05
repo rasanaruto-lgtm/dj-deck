@@ -46,6 +46,7 @@ add_executable(dj_deck
   src/core/Deck.cpp
   src/core/DubSiren.cpp
   src/core/Engine.cpp
+  src/core/Recorder.cpp
   src/core/TimeStretcher.cpp
   src/decode/AudioFile.cpp
   src/analyze/BrickBpm.cpp

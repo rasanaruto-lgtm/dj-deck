@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -26,6 +27,7 @@ namespace dj {
 
 namespace {
 const AudioFormat kFormat{48000, 2};
+constexpr int kRecFps = 15; // screen capture rate
 
 // 3x3 deck blocks, with the fader spanning rows 0-1. Blocks:
 //   0 HIGH  1 ---   2 VOL
@@ -69,6 +71,7 @@ App::~App() {
     for (auto& t : loader_) if (t.joinable()) t.join();
     if (pad_) SDL_GameControllerClose(pad_);
     if (sink_) sink_->close();
+    if (recorder_.active()) stopRecording();
     if (renderer_) SDL_DestroyRenderer(renderer_);
     if (window_) SDL_DestroyWindow(window_);
     SDL_Quit();
@@ -110,10 +113,19 @@ bool App::init() {
         return false;
     }
 
+    SDL_GetRendererOutputSize(renderer_, &recW_, &recH_);
+    if (recW_ <= 0 || recH_ <= 0) { recW_ = theme::W; recH_ = theme::H; }
+    recPixels_.assign(static_cast<size_t>(recW_) * recH_ * 4, 0);
+    recSmallW_ = recW_ / 2;
+    recSmallH_ = recH_ / 2;
+    if (recSmallW_ < 2 || recSmallH_ < 2) { recSmallW_ = recW_; recSmallH_ = recH_; }
+    recSmall_.assign(static_cast<size_t>(recSmallW_) * recSmallH_ * 4, 0);
+
     engine_ = std::make_unique<Engine>(kFormat);
     sink_ = std::make_unique<SdlSink>();
     audioOk_ = sink_->open(kFormat, [this](float* out, int frames) {
         engine_->renderMaster(out, frames);
+        recorder_.pushAudio(out, frames);
     });
     if (!audioOk_) {
         std::fprintf(stderr, "warning: audio device unavailable (%s); running silent\n",
@@ -131,6 +143,7 @@ bool App::init() {
         std::fprintf(stderr, "warning: DSEG fonts unavailable; using bitmap fallback\n");
     }
 
+    baseDir_ = baseDir;
     musicDir_ = baseDir + "assets/music";
     refreshBrowser();
 
@@ -141,12 +154,20 @@ int App::run(const std::vector<std::string>& args) {
     bool selftest = false;
     bool audiotest = false;
     bool bench = false;
+    bool autoplay = false;
+    bool autoRecord = false;
+    int recordSeconds = 0;
     std::vector<std::string> files;
     for (const auto& a : args) {
         if (a == "--selftest") selftest = true;
         else if (a == "--audiotest") audiotest = true;
         else if (a == "--bench") bench = true;
-        else if (a.rfind("--music=", 0) == 0) musicDir_ = a.substr(8);
+        else if (a == "--autoplay") autoplay = true;
+        else if (a == "--record") autoRecord = true;
+        else if (a.rfind("--record-time=", 0) == 0) {
+            autoRecord = true;
+            recordSeconds = std::atoi(a.substr(14).c_str());
+        } else if (a.rfind("--music=", 0) == 0) musicDir_ = a.substr(8);
         else if (!a.empty() && a[0] != '-') files.push_back(a);
     }
     if (!musicDir_.empty()) refreshBrowser();
@@ -164,6 +185,13 @@ int App::run(const std::vector<std::string>& args) {
     if (files.empty()) {
         refreshBrowser();
         browserOpen_ = true;
+    }
+
+    // Debug/automation: start deck A (and B if two files) without a button.
+    if (autoplay && loaded > 0) {
+        browserOpen_ = false;
+        engine_->setPlaying(0, true);
+        if (loaded > 1) engine_->setPlaying(1, true);
     }
 
     if (bench) {
@@ -351,10 +379,18 @@ int App::run(const std::vector<std::string>& args) {
         return 0;
     }
 
+    if (autoRecord) toggleRecording();
+    const Uint32 autoStopAt = (recordSeconds > 0)
+        ? SDL_GetTicks() + static_cast<Uint32>(recordSeconds) * 1000u : 0u;
+
     bool quit = false;
     while (!quit) {
         handleEvents(quit);
         draw();
+        if (autoStopAt != 0 && SDL_GetTicks() >= autoStopAt) {
+            if (recorder_.active()) stopRecording();
+            quit = true;
+        }
     }
     return 0;
 }
@@ -403,6 +439,7 @@ void App::handleEvents(bool& quit) {
                     // on the device a short SELECT tap opens the browser.
                     case SDLK_y: toggleMute(1); break;
                     case SDLK_TAB: toggleBrowser(); break;
+                    case SDLK_r: toggleRecording(); break;
 
                     // START: hold ~5 s to quit.
                     case SDLK_s:
@@ -602,6 +639,11 @@ void App::onPadButton(int button, bool down) {
             if (down) toggleMute(1);
             break;
         case SDL_CONTROLLER_BUTTON_BACK:   // SELECT: tap = browser, hold = quit
+            // START + SELECT = start/stop the in-app recorder.
+            if (startAltHeld_) {
+                if (down) toggleRecording();
+                break;
+            }
             if (down) {
                 backHeld_ = true; backQuit_ = false; backDownMs_ = SDL_GetTicks();
             } else {
@@ -1015,6 +1057,99 @@ void App::updateSync(const DeckSnapshot& a, const DeckSnapshot& b) {
     }
 }
 
+void App::toggleRecording() {
+    if (recorder_.active()) {
+        stopRecording();
+        return;
+    }
+
+    namespace fs = std::filesystem;
+    std::string dir = (baseDir_.empty() ? std::string(".") : baseDir_) + "recordings";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+
+    char stamp[32] = {0};
+    std::time_t t = std::time(nullptr);
+    std::tm tmv{};
+#if defined(_WIN32)
+    localtime_s(&tmv, &t);
+#else
+    localtime_r(&t, &tmv);
+#endif
+    std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &tmv);
+    const std::string path = dir + "/djdeck_" + stamp + ".mp4";
+
+    if (recorder_.start(path, recSmallW_, recSmallH_, recSmallW_, recSmallH_,
+                        kRecFps, kFormat.sampleRate, kFormat.channels)) {
+        recStartMs_ = SDL_GetTicks();
+        recFramesSent_ = 0;
+        recSavedMs_ = 0;
+        std::fprintf(stderr, "recording -> %s\n", path.c_str());
+    } else {
+        std::fprintf(stderr, "recorder: could not start (is ffmpeg installed?)\n");
+    }
+}
+
+void App::stopRecording() {
+    if (!recorder_.active()) return;
+
+    // Fill up to the current wall time with the last frame so the video does
+    // not end before the audio (the mux uses -shortest).
+    const Uint32 frameMs = 1000u / static_cast<Uint32>(kRecFps);
+    const unsigned int elapsed = SDL_GetTicks() - recStartMs_;
+    const unsigned int target = (elapsed + frameMs - 1u) / frameMs;
+    if (target > recFramesSent_ && !recSmall_.empty()) {
+        int due = static_cast<int>(target - recFramesSent_);
+        if (due > 30) due = 30;
+        const bool half = (recSmallW_ * 2 == recW_ && recSmallH_ * 2 == recH_);
+        const unsigned char* frame = half ? recSmall_.data() : recPixels_.data();
+        const int fw = half ? recSmallW_ : recW_;
+        const int fh = half ? recSmallH_ : recH_;
+        for (int k = 0; k < due; ++k)
+            recorder_.pushFrame(frame, fw, fh, fw * 4);
+        recFramesSent_ += static_cast<unsigned int>(due);
+    }
+
+    recorder_.stop();
+    recSavedMs_ = SDL_GetTicks();
+    std::fprintf(stderr, "recording saved: %s\n", recorder_.lastPath().c_str());
+}
+
+void App::drawRecordingOverlay() {
+    const unsigned int now = SDL_GetTicks();
+    const bool active = recorder_.active();
+    if (!active && (recSavedMs_ == 0 || now - recSavedMs_ > 2000u)) return;
+
+    char tbuf[16] = {0};
+    if (active) {
+        const unsigned int sec = (now - recStartMs_) / 1000u;
+        std::snprintf(tbuf, sizeof(tbuf), "%02u:%02u", sec / 60u, sec % 60u);
+    }
+    const std::string label = active ? (std::string("REC ") + tbuf) : std::string("SAVED");
+    const int tw = text_->pixelW(label);
+    const int th = text_->pixelH();
+    const int x = theme::W - tw - 14;
+    const int y = 5;
+
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 190);
+    SDL_Rect bg{x - 6, y - 2, tw + 12, th + 4};
+    SDL_RenderFillRect(renderer_, &bg);
+
+    if (active) {
+        if (((now - recStartMs_) / 500u) % 2u == 0u) {
+            SDL_SetRenderDrawColor(renderer_, 255, 48, 48, 255);
+            SDL_Rect dot{x, y + th / 2 - 3, 6, 6};
+            SDL_RenderFillRect(renderer_, &dot);
+        }
+        text_->pixel("REC", x + 10, y, SDL_Color{255, 90, 90, 255});
+        text_->pixel(tbuf, x + 10 + text_->pixelW("REC") + 4, y,
+                     SDL_Color{235, 235, 235, 255});
+    } else {
+        text_->pixel("SAVED", x, y, SDL_Color{120, 255, 120, 255});
+    }
+}
+
 void App::draw() {
     // Jog nudge: poll held keys each frame so a tap is a small nudge and a hold
     // scrolls continuously. 1/2 = deck A forward/back, 3/4 = deck B forward/back.
@@ -1100,6 +1235,60 @@ void App::draw() {
              cursorBlock_[0], controlActive_[0], cursorBlock_[1],
              controlActive_[1], muted_[0], muted_[1]);
     if (browserOpen_) drawBrowser();
+
+    // In-app recorder: grab the frame before the REC overlay so the overlay is
+    // not burned into the video.
+    if (recorder_.active() && recW_ > 0 && recH_ > 0 &&
+        recPixels_.size() >= static_cast<size_t>(recW_) * recH_ * 4) {
+        const Uint32 now = SDL_GetTicks();
+        const Uint32 frameMs = 1000u / static_cast<Uint32>(kRecFps);
+        const unsigned int nextDue =
+            recStartMs_ + (recFramesSent_ + 1u) * frameMs;
+        if (now >= nextDue) {
+            if (SDL_RenderReadPixels(renderer_, nullptr, SDL_PIXELFORMAT_RGBA32,
+                                     recPixels_.data(), recW_ * 4) == 0) {
+                // Write every frame the wall clock says is due. recFramesSent_
+                // is the schedule, so a slow render loop cannot make the video
+                // drift short and get trimmed against the audio.
+                const unsigned int target = (now - recStartMs_) / frameMs;
+                int due = static_cast<int>(target) - static_cast<int>(recFramesSent_);
+                if (due < 1) due = 1;
+                if (due > 30) due = 30;
+                // Half-res capture keeps the encoder real-time; ffmpeg upscales
+                // it back to 640x480 with nearest-neighbour (crisp pixel art).
+                const bool half = (recSmallW_ * 2 == recW_ &&
+                                   recSmallH_ * 2 == recH_);
+                const unsigned char* frame = recPixels_.data();
+                int fw = recW_, fh = recH_;
+                if (half) {
+                    for (int y = 0; y < recSmallH_; ++y) {
+                        const unsigned char* src =
+                            recPixels_.data() + static_cast<size_t>(y * 2) * recW_ * 4;
+                        unsigned char* dst =
+                            recSmall_.data() + static_cast<size_t>(y) * recSmallW_ * 4;
+                        for (int x = 0; x < recSmallW_; ++x) {
+                            const unsigned char* p = src + static_cast<size_t>(x * 2) * 4;
+                            dst[x * 4 + 0] = p[0];
+                            dst[x * 4 + 1] = p[1];
+                            dst[x * 4 + 2] = p[2];
+                            dst[x * 4 + 3] = p[3];
+                        }
+                    }
+                    frame = recSmall_.data();
+                    fw = recSmallW_;
+                    fh = recSmallH_;
+                }
+                for (int k = 0; k < due; ++k)
+                    recorder_.pushFrame(frame, fw, fh, fw * 4);
+                recFramesSent_ += static_cast<unsigned int>(due);
+            } else {
+                std::fprintf(stderr, "recorder: SDL_RenderReadPixels failed: %s\n",
+                             SDL_GetError());
+            }
+        }
+    }
+    drawRecordingOverlay();
+
     SDL_RenderPresent(renderer_);
 }
 

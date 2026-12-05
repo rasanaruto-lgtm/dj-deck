@@ -21,9 +21,9 @@ bool SdlSink::open(const AudioFormat& fmt, AudioCallback cb) {
     want.freq     = fmt.sampleRate;
     want.format   = AUDIO_F32SYS;
     want.channels = static_cast<Uint8>(fmt.channels);
-    // 256 frames (~5.3 ms at 48 kHz) halves the old 512-frame latency. The
-    // DSP now has plenty of headroom; DJ_AUDIO_BUFFER can raise/lower it.
-    want.samples  = 256;
+    // 512 frames (~10.7 ms at 48 kHz) gives the audio thread headroom while
+    // the in-app recorder runs. DJ_AUDIO_BUFFER can raise/lower it.
+    want.samples  = 512;
     if (const char* env = std::getenv("DJ_AUDIO_BUFFER")) {
         const int v = std::atoi(env);
         if (v >= 64 && v <= 2048) want.samples = v;

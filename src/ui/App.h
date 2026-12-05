@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Layout.h"
+#include "core/Recorder.h"
 
 struct SDL_Window;
 struct SDL_Renderer;
@@ -46,6 +47,9 @@ private:
     void adjustBpm(int deck, int delta);
     void stepBrowser(int delta);
     void updateBrowserNav();
+    void toggleRecording();
+    void stopRecording();
+    void drawRecordingOverlay();
 
     // Track browser.
     void refreshBrowser();
@@ -75,6 +79,7 @@ private:
     bool cueKeyHeld_[2] = {false, false}; // keyboard C/V press state per deck
 
     std::string musicDir_;
+    std::string baseDir_;
     std::vector<std::string> browserTracks_;
     int browserIndex_ = 0;
     bool browserOpen_ = false;
@@ -105,6 +110,16 @@ private:
     bool muted_[2] = {false, false};
     float preMuteVol_[2] = {1.0f, 1.0f};
     unsigned int stickLastMs_ = 0;
+
+    // In-app screen+audio recorder.
+    Recorder recorder_;
+    unsigned int recStartMs_ = 0;
+    unsigned int recFramesSent_ = 0;
+    unsigned int recSavedMs_ = 0;
+    int recW_ = 0, recH_ = 0;
+    int recSmallW_ = 0, recSmallH_ = 0;
+    std::vector<unsigned char> recPixels_;
+    std::vector<unsigned char> recSmall_;
 
     // Accelerating browser scroll while D-pad up/down is held.
     int browserHoldDir_ = 0;

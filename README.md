@@ -29,6 +29,9 @@ packaged, armhf is untested (see [Building](#building)).
   strength shape it. See [Controls](#controls).
 - **CUE** audition, **PLAY**, **SYNC** with octave folding (e.g. 70 -> 140 to
   match the other deck), and a recursive **track browser**.
+- **In-app screen + audio recorder**: hold **START** and tap **SELECT** to
+  start/stop. Captures the real UI and the master audio to an MP4 in
+  `djdeck/recordings/`; no capture card or ALSA loopback needed.
 - Zero-latency **three-band master limiter** with a level meter that turns red
   while the final stage clamps. Master crossfader and gain exist in the engine
   (defaults are used in the UI).
@@ -86,6 +89,7 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 | Y | Mute/unmute deck B |
 | SELECT | Tap: open/close browser; hold ~1.5 s: quit |
 | START | Hold = alt mode (shoulders trim BPM) |
+| START + SELECT | Start/stop the in-app recorder |
 | MENU | Quit |
 | Left stick | Deck A: move the grid cursor, or adjust the active block |
 | Right stick | Deck B: move the grid cursor, or adjust the active block |
@@ -140,9 +144,30 @@ free.
 Play A/B = `q`/`w`, cue A/B = `c`/`v`, sync A/B = `a`/`d`, browser = `Tab`,
 mute A/B = `z`/`y`, toggle deck A/B cursor/control = `5`/`6`,
 nudge A = `1`/`2`, nudge B = `3`/`4`, Shift+`1`/`2` = deck A BPM +/-1,
-Shift+`3`/`4` = deck B BPM +/-1, hold `s` to quit, `Esc` quits, arrows adjust
-master/crossfader. In the browser, holding `Up`/`Down` accelerates the scroll.
-See `src/ui/App.cpp` for exact handling.
+Shift+`3`/`4` = deck B BPM +/-1, record = `r`, hold `s` to quit, `Esc` quits,
+arrows adjust master/crossfader. In the browser, holding `Up`/`Down` accelerates
+the scroll. See `src/ui/App.cpp` for exact handling.
+
+## Recording
+
+DJ Deck records its own screen and audio. No HDMI capture card or ALSA loopback
+is required.
+
+- **Start/stop:** hold **START** and tap **SELECT** (keyboard: `r`). A red REC
+  badge and timer appear on the device; the badge is not burned into the video.
+- **Files:** `djdeck/recordings/djdeck_YYYYmmdd_HHMMSS.mp4`
+  (MPEG-4 video + AAC audio, playable on Android/PC).
+- **Audio:** the recorder taps the master output directly, so it is exactly what
+  you hear (decks, scratches, dub siren).
+- **Video:** 320x240 at 15 fps, upscaled by the player. Half-res capture is what
+  keeps the encoder real-time on the H700, so the UI stays responsive and the
+  audio does not glitch. Full 640x480 capture can be added as an offline
+  re-encode later.
+- **Automation / testing:** `--record` starts at launch, `--record-time=SEC`
+  stops and exits after SEC, and `--autoplay` starts deck A (and B if two files
+  are given). Example:
+  `./dj_deck --record-time=10 --autoplay assets/music/test120.wav`.
+- The recorder uses the same `ffmpeg` binary as playback.
 
 ## Building
 
@@ -203,6 +228,7 @@ src/
     Deck.cpp/.h            one turntable: decode, transport, cue, nudge, EQ,
                            gain, scratch gestures, dub siren mix
     DubSiren.cpp/.h        saw+sub siren, sine LFO, low-pass, tape echo, reverb
+    Recorder.cpp/.h        in-app screen+audio capture (ffmpeg pipe + mux)
     TimeStretcher.cpp/.h   streaming WSOLA (pitch-preserving tempo)
     Equalizer.h            per-deck low/mid/high + filter
     MasterLimiter.h        zero-latency 3-band + final peak limiter
@@ -267,11 +293,13 @@ aligned with jog nudge.
 - Unity-rate playback uses a contiguous copy path with no interpolation.
 - The background analysis thread, track loader and ffmpeg decoder run at reduced
   priority so they cannot starve the audio callback.
-- Output buffer defaults to 256 frames (~5.3 ms at 48 kHz); override with
-  `DJ_AUDIO_BUFFER=<frames>`.
+- Output buffer defaults to 512 frames (~10.7 ms at 48 kHz) so the audio
+  thread has headroom while recording; override with `DJ_AUDIO_BUFFER=<frames>`.
+  If you hear dropouts while recording, try `DJ_AUDIO_BUFFER=1024`.
 - `DJ_DEBUG_LOG=1` enables `dj_debug.log` telemetry (off by default).
 - `--bench` renders both decks and prints ms/block and realtime percentage.
 - `--selftest` checks playback, analysis and the scratch gestures.
+- `--record` / `--record-time=SEC` / `--autoplay` exercise the recorder.
 
 ## Known limitations
 
@@ -281,6 +309,7 @@ aligned with jog nudge.
 - Only aarch64 has been tested on hardware. The cut/scratch gestures are
   tunable but currently one fixed set.
 - The dub siren is on deck A only for now; deck B's matching block is free.
+- The in-app recorder captures 320x240 at 15 fps for real-time reliability.
 - Some UI layout below the watch bar is still being iterated on the device.
 
 ## Roadmap / wanted
@@ -294,6 +323,7 @@ aligned with jog nudge.
 - **armhf build** for older PortMaster handhelds (current release is aarch64,
   glibc >= 2.38).
 - A matching deck B performance pad.
+- Optional 640x480 recorder re-encode for higher-resolution captures.
 - More scratch gestures / per-pad configuration.
 - Finishing the lower UI layout pass.
 
