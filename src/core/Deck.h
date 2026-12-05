@@ -11,7 +11,6 @@
 #include "BeatGrid.h"
 #include "Equalizer.h"
 #include "ModFx.h"
-#include "TimeStretcher.h"
 
 namespace dj {
 
@@ -169,10 +168,7 @@ private:
     bool eqWasNeutral_ = true;
     float smoothGain_ = 0.0f;
     double rateSmooth_ = 1.0;   // audio-thread tempo glide (sync = smooth)
-    TimeStretcher stretcher_;
-    std::vector<float> crossBuf_; // direct-path scratch for stretcher hand-off
     std::vector<float> scratchBuf_; // scratch is mixed after EQ/filter
-    bool stretching_ = false;   // true while using the WSOLA stretch path
     double scrubHold_ = 0.0;    // seconds of held scrub (accelerates)
 
     std::thread analysisThread_;

@@ -708,14 +708,19 @@ void App::onPadButton(int button, bool down) {
                 padL1_ = false;
             }
             break;
-        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // physical right inner = R2
-            if (down && startAltHeld_) { adjustBpm(1, -1); break; }
-            if (browserOpen_) break;
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // physical right outer = R1
+            if (down && startAltHeld_) { adjustBpm(1, 1); break; }
+            if (browserOpen_) {
+                if (down)
+                    browserIndex_ = std::min(browserItemCount() - 1,
+                                             browserIndex_ + 10);
+                break;
+            }
             if (down) {
-                if (backHeld_) padR2_ = true;   // SELECT + R2: scrub deck B back
-                else loopKey(1, true);          // plain R2: loop end/exit B
+                if (backHeld_) padR1_ = true;   // SELECT + R1: scrub deck B forward
+                else loopKey(1, false);         // plain R1: loop start B
             } else {
-                padR2_ = false;
+                padR1_ = false;
             }
             break;
         case SDL_CONTROLLER_BUTTON_LEFTSTICK: { // L3: hold deck A control
@@ -777,16 +782,14 @@ void App::onPadAxis(int axis, int value) {
         padL2Prev_ = pressed;
         return;
     }
-    if (axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {  // physical right outer = R1
+    if (axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {  // physical right inner = R2
         const bool pressed = value > 16000;
-        if (pressed && !padR1Prev_) {
-            if (startAltHeld_) adjustBpm(1, 1);
-            else if (browserOpen_)
-                browserIndex_ = std::min(browserItemCount() - 1, browserIndex_ + 10);
-            else if (!backHeld_) loopKey(1, false); // loop start B
+        if (pressed && !padR2Prev_) {
+            if (startAltHeld_) adjustBpm(1, -1);
+            else if (!browserOpen_ && !backHeld_) loopKey(1, true); // loop end/exit B
         }
-        padR1_ = (!startAltHeld_ && backHeld_ && !browserOpen_) ? pressed : false;
-        padR1Prev_ = pressed;
+        padR2_ = (!startAltHeld_ && backHeld_ && !browserOpen_) ? pressed : false;
+        padR2Prev_ = pressed;
         return;
     }
 }
@@ -1126,12 +1129,6 @@ void App::applySticks() {
         double start = slipStart_[deck];
         if (!s.slipActive) {
             start = s.position;
-            if (s.grid && !s.grid->beats.empty()) {
-                auto it = std::lower_bound(s.grid->beats.begin(),
-                                           s.grid->beats.end(), s.position);
-                if (it != s.grid->beats.begin()) --it;
-                if (it != s.grid->beats.end() && *it <= s.position) start = *it;
-            }
         } else if (beats == slipBeats_[deck]) {
             return;
         }
@@ -1502,15 +1499,9 @@ void App::loopKey(int deck, bool setEnd) {
         return;
     }
 
-    // Start: snap to the beat at or before the playhead, then wait for the end.
+    // Start exactly at the playhead; only the loop length is quantised.
     engine_->clearLoop(deck);
     double start = d.position;
-    if (d.grid && !d.grid->beats.empty()) {
-        const auto& beats = d.grid->beats;
-        auto it = std::lower_bound(beats.begin(), beats.end(), d.position);
-        if (it != beats.begin()) --it;
-        if (it != beats.end() && *it <= d.position) start = *it;
-    }
     if (start < 0.0) start = 0.0;
     if (d.duration > 0.0 && start > d.duration) start = d.duration;
     loopStartSec_[deck] = start;

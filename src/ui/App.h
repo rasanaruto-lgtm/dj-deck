@@ -127,7 +127,7 @@ private:
     bool startAltHeld_ = false;  // START held (alone): shoulders trim BPM
     double loopStartSec_[2] = {0.0, 0.0};
     bool   loopArmed_[2] = {false, false};
-    bool padL2Prev_ = false, padR1Prev_ = false;
+    bool padL2Prev_ = false, padR2Prev_ = false;
     bool exitComboHeld_ = false;
     unsigned int exitComboMs_ = 0;
 

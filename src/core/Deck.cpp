@@ -103,12 +103,25 @@ void extendGridToTrack(BeatGrid& g, double bpm, double durationSec) {
         t += period;
     }
 }
+float readCubic(const std::vector<float>& s, long long fc, double p, int ch) {
+    long long i = static_cast<long long>(std::floor(p));
+    if (i < 0) i = 0;
+    if (i >= fc) i = fc - 1;
+    const double t = p - i;
+    auto at = [&](long long k) {
+        if (k < 0) k = 0;
+        if (k >= fc) k = fc - 1;
+        return s[k * 2 + ch];
+    };
+    const float y0 = at(i - 1), y1 = at(i), y2 = at(i + 1), y3 = at(i + 2);
+    return 0.5f * (2.0f * y1 + (-y0 + y2) * t +
+                   (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3) * t * t +
+                   (-y0 + 3.0f * y1 - 3.0f * y2 + y3) * t * t * t);
+}
 } // namespace
 
 Deck::Deck(double sampleRate) : sr_(sampleRate) {
-    stretcher_.configure(static_cast<int>(sr_));
     mod_.configure(sr_);
-    crossBuf_.resize(8192 * 2);
     scratchBuf_.resize(8192 * 2);
 }
 
@@ -248,12 +261,8 @@ double Deck::renderDirect(const std::vector<float>& samples, long long fc,
             if (rel < 0.0) rel = 0.0;
             rp = slipStartF_ + std::fmod(rel, slipLenF_);
         }
-        const long long i0 = static_cast<long long>(rp);
-        const double frac = rp - static_cast<double>(i0);
-        out[i * 2] = static_cast<float>(
-            samples[i0 * 2] * (1.0 - frac) + samples[(i0 + 1) * 2] * frac);
-        out[i * 2 + 1] = static_cast<float>(
-            samples[i0 * 2 + 1] * (1.0 - frac) + samples[(i0 + 1) * 2 + 1] * frac);
+        out[i * 2] = readCubic(samples, fc, rp, 0);
+        out[i * 2 + 1] = readCubic(samples, fc, rp, 1);
         pos += rate;
         if (loopOn_ && pos >= loopEndF_) {
             const double len = loopEndF_ - loopStartF_;
@@ -461,8 +470,6 @@ void Deck::process(float* out, int frames) {
         if (sp < 0.0) sp = 0.0;
         if (fc > 0 && sp > static_cast<double>(fc)) sp = static_cast<double>(fc);
         position_.store(sp);
-        stretcher_.reset(sp);
-        stretching_ = false;
         loopActive_.store(false, std::memory_order_relaxed);
         loopOn_ = false;
         slipActive_.store(false, std::memory_order_relaxed);
@@ -509,7 +516,6 @@ void Deck::process(float* out, int frames) {
             if (sp < 0.0) sp = 0.0;
             if (sp > static_cast<double>(fc)) sp = static_cast<double>(fc);
             position_.store(sp);
-            stretching_ = false; // re-seed the stretcher if playback resumes stretched
         } else {
             scrubHold_ = 0.0;
         }
@@ -536,7 +542,6 @@ void Deck::process(float* out, int frames) {
                      loopEndF_ <= static_cast<double>(fc))) {
         loopOn_ = false;
     }
-    if (loopOn_) stretching_ = false;
 
     slipOn_ = slipActive_.load(std::memory_order_relaxed);
     slipStartF_ = slipStartSec_.load(std::memory_order_relaxed) * sr_;
@@ -545,7 +550,6 @@ void Deck::process(float* out, int frames) {
                      slipStartF_ + slipLenF_ <= static_cast<double>(fc))) {
         slipOn_ = false;
     }
-    if (slipOn_) stretching_ = false;
 
     // Glide to the target tempo (~300 ms) so engaging sync while playing is a
     // smooth speed change rather than an instantaneous step.
@@ -578,12 +582,7 @@ void Deck::process(float* out, int frames) {
         } else {
             written = renderScratch(samples, fc, out, frames, rate);
         }
-        if (!scratchRun_) {
-            // Hand back to the normal path at exactly the nominal position. A
-            // stretched deck re-primes its stretcher with the usual crossfade.
-            stretching_ = false;
-            stretcher_.reset(position_.load(std::memory_order_relaxed));
-        }
+        // Hand back to the normal path at exactly the nominal position.
     }
 
     // The scratch replaces the track for its frames; keep that region silent
@@ -594,53 +593,15 @@ void Deck::process(float* out, int frames) {
     const int rem = frames - written;
     if (rem > 0) {
         float* dst = out + written * 2;
-        // Direct path (not synced): straight read at `rate` (1x, or nudge
-        // varispeed), no WSOLA. Keeps two decks cheap and scrubbing click-free.
-        const bool useStretch =
-            !loopOn_ && !slipOn_ && std::fabs(rateSmooth_ - 1.0) >= 0.012;
-        if (!useStretch) {
-            stretching_ = false;
-            const double pos = position_.load(std::memory_order_relaxed);
-            const double end =
-                (!loopOn_ && !slipOn_ && rate == 1.0 && pos == std::floor(pos))
-                    ? renderDirectUnity(samples, fc, pos, dst, rem, ended)
-                    : renderDirect(samples, fc, pos, rate, dst, rem, ended);
-            position_.store(end, std::memory_order_relaxed);
-        } else {
-            if (!stretching_) {
-                // Entering WSOLA: read the same block direct, then crossfade into
-                // the primed stretcher so engaging sync does not click.
-                const double pos = position_.load(std::memory_order_relaxed);
-                bool directEnded = false;
-                if (crossBuf_.size() >= static_cast<size_t>(rem) * 2) {
-                    renderDirect(samples, fc, pos, rate, crossBuf_.data(), rem,
-                                 directEnded);
-                }
-                stretcher_.reset(pos);
-                stretching_ = true;
-
-                stretcher_.process(samples.data(), fc, rate, dst, rem);
-                if (crossBuf_.size() >= static_cast<size_t>(rem) * 2) {
-                    const int fadeN = std::min(rem, static_cast<int>(sr_ * 0.010));
-                    for (int i = 0; i < fadeN; ++i) {
-                        const float a = static_cast<float>(i + 1) /
-                                        static_cast<float>(std::max(1, fadeN));
-                        dst[i * 2]     = crossBuf_[i * 2]     * (1.0f - a) +
-                                         dst[i * 2]     * a;
-                        dst[i * 2 + 1] = crossBuf_[i * 2 + 1] * (1.0f - a) +
-                                         dst[i * 2 + 1] * a;
-                    }
-                }
-            } else {
-                // Pitch-preserving time-stretch (keylock) for tempo/nudge changes.
-                stretcher_.process(samples.data(), fc, rate, dst, rem);
-            }
-            position_.store(stretcher_.positionFrames(), std::memory_order_relaxed);
-            if (stretcher_.ended() && stretcher_.exhausted()) {
-                ended = true;
-                position_.store(static_cast<double>(fc), std::memory_order_relaxed);
-            }
-        }
+        // Clean varispeed: read the track at `rate`, with cubic interpolation.
+        // This is the classic turntable behaviour (pitch follows speed) and
+        // avoids all WSOLA smearing/comb artefacts when a track is sped up.
+        const double pos = position_.load(std::memory_order_relaxed);
+        const double end =
+            (!loopOn_ && !slipOn_ && rate == 1.0 && pos == std::floor(pos))
+                ? renderDirectUnity(samples, fc, pos, dst, rem, ended)
+                : renderDirect(samples, fc, pos, rate, dst, rem, ended);
+        position_.store(end, std::memory_order_relaxed);
     }
 
     // After a cut/snap, ease the live playback back in so the jump is silent.

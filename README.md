@@ -13,9 +13,9 @@ packaged, armhf is untested (see [Building](#building)).
 
 - Two independent decks, each decoding through the `ffmpeg` CLI
   (wav/mp3/flac/ogg/opus/m4a/aac/aiff/wma).
-- **Tempo sync** with CDJ-style **jog nudge**. Small tempo changes (<1.2%) use
-  a smooth varispeed read (pitch shifts by at most 1.2%, which sounds cleaner
-  than WSOLA); larger changes use pitch-preserving WSOLA keylock.
+- **Tempo sync** with CDJ-style **jog nudge**. Tempo changes use a clean
+  varispeed read (like a turntable) with cubic interpolation: the pitch follows
+  the speed. There is no WSOLA/keylock smearing.
 - Background **beat analysis** (BPM + beat/downbeat grid) from a bundled port of
   brick-cdj's detector with kissfft.
 - Per-deck **low/mid/high EQ**, a **bipolar low-pass/high-pass filter** with a
@@ -135,10 +135,10 @@ diagonal combines filter with delay or reverb. While holding a direction, click
 block. The fully closed low-pass and high-pass keep the track audible (a little
 resonance, gentler cutoff) instead of sounding muted.
 
-**Loops (BPM-synced):** tap **L1** / **R1** at the playhead to set a loop start
-(it snaps to the beat grid); tap **L2** / **R2** to close the loop. The length
-snaps to the nearest musical division — **1/8, 1/4, 1/2, 1, 2, 3 or 4 beats** —
-so it always stays in time; tap the same end button again to leave the loop.
+**Loops:** tap **L1** / **R1** at the playhead to set a loop start (exactly
+there — no beat-grid snap); tap **L2** / **R2** to close it. Only the length is
+quantised, to the nearest normal division — **1/8, 1/4, 1/2, 1, 2, 3 or 4
+beats**; tap the same end button again to leave the loop.
 The looped section of the deck waveform is shown **inverted** (green background
 becomes black, the black waveform becomes green), so you can see exactly what is
 looping. The physical right buttons are ordered **L1 L2 R2 R1** left-to-right,
@@ -283,7 +283,6 @@ src/
     Deck.cpp/.h            one turntable: decode, transport, cue, nudge, EQ,
                            gain, scratch gestures, dub siren mix
     DubSiren.cpp/.h        saw+sub siren, sine LFO, low-pass, tape echo, reverb
-    TimeStretcher.cpp/.h   streaming WSOLA 20 ms/40 ms (pitch-preserving tempo)
     Equalizer.h            per-deck low/mid/high + bipolar LP/HP filter
     ModFx.h                per-deck tempo-synced delay + reverb
     MasterLimiter.h        zero-latency 3-band + final peak limiter
@@ -312,18 +311,15 @@ assets/fonts/              DSEG7, DSEG14, Press Start 2P (+ licenses)
 `ffmpeg` -> f32 stereo @48 kHz (`AudioFile`) -> waveform peaks -> background
 BPM/beat analysis (`BrickBpm`) -> playback:
 
-- unsynced (tempo ~ 1.0) uses a direct read at the effective rate (1x or a small
-  nudge bend), cheap and click-free;
-- small tempo changes (<1.2%) stay on the direct read (gentle varispeed, at
-  most 1.2% pitch); larger changes use the WSOLA `TimeStretcher` (20 ms hop /
-  40 ms grain) for pitch-preserving keylock.
+- playback is a direct read at the effective rate (tempo, sync or nudge) with
+  cubic interpolation, cheap, click-free and free of time-stretch artefacts;
+  the pitch follows the speed like vinyl.
 
 Then per-deck EQ + gain, then `Engine` mixes both decks (equal-power
 crossfader, master gain), applies the three-band limiter, and hands the buffer
 to `SdlSink`.
 
-The scratch pad bypasses the stretcher while a gesture runs: it reads
-`nominal + offset(t)` with linear interpolation, where `offset` is a keyframed
+The scratch pad reads `nominal + offset(t)` with linear interpolation, where `offset` is a keyframed
 time-map (smoothstep between control points) multiplied by a volume curve for
 crossfader cuts. It fades and cuts back to the live playhead at the end, so the
 track lands exactly where it would have. The scratch is mixed **after** the
@@ -363,10 +359,10 @@ aligned with jog nudge.
 - Only aarch64 has been tested on hardware. The cut/scratch gestures are
   tunable but currently one fixed set.
 - The dub siren is on deck A only for now; deck B's matching block is free.
-- The breaks pad is varispeed (pitch follows the tempo); keylocked breaks are a
-  possible follow-up. Non-WAV breaks fall back to ffmpeg in the background.
-- Small tempo changes are intentionally varispeed (≤1.2% pitch) for a smoother
-  sound; larger changes keylock with WSOLA.
+- The breaks pad is varispeed (pitch follows the tempo). Non-WAV breaks fall
+  back to ffmpeg in the background.
+- All deck tempo changes are varispeed; the pitch follows the speed. There is
+  no keylock stage any more (the old WSOLA made fast tracks sound bad).
 - The browser analyze-all runs at 22.05 kHz over 45 s segments with 3 workers;
   a large library still takes a little while, but it is background and can be
   cancelled. The persistent per-track cache (BPM + grid) makes sorting and deck
