@@ -28,6 +28,10 @@ packaged, armhf is untested (see [Building](#building)).
   siren with a sine LFO pitch wobble, warm low-pass, tape echo and a high-passed stereo reverb.
   Hold the stick to sweep pitch or LFO speed; hold length and flick
   strength shape it. See [Controls](#controls).
+- **Break pad** (deck B): hold **R3** on the block right of HIGH to loop a
+  random jungle break from `assets/breaks`, tempo-matched to deck B. BPM comes
+  from the filename; playback is varispeed (pitch follows, like pitching a
+  break).
 - **CUE** audition, **PLAY**, **SYNC** with octave folding (e.g. 70 -> 140 to
   match the other deck), and a recursive **track browser**.
 - Zero-latency **three-band master limiter** with a level meter that turns red
@@ -91,12 +95,12 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 | Left stick | Deck A: move the grid cursor, or adjust the active block |
 | Right stick | Deck B: move the grid cursor, or adjust the active block |
 | L3 | Deck A: toggle cursor / control mode (on FILTER with the stick held: latch it) |
-| R3 | Deck B: toggle cursor / control mode (on FILTER with the stick held: latch it) |
+| R3 | Deck B: toggle cursor / control mode; on **BREAKS**: hold = play the break |
 
 Each deck is a 3x3 grid: left column HIGH / MID / LOW, centre FILTER, right
 column the volume fader (spanning two rows), plus a **SCRATCH** pad in the
 bottom-right cell. Deck A also has a **DUB** pad in the block to the right of
-HIGH; deck B leaves that block free for now.
+HIGH; deck B's block to the right of HIGH is the **BREAKS** pad.
 
 In **cursor mode** the current block has a thick black outline and the stick
 moves the highlight. Press **L3/R3** to enter **control mode** for that block:
@@ -121,6 +125,13 @@ shows on the block. Move the stick on that block again to take control back.
 The gesture is one beat at the current effective BPM. It plays the good scratch
 motion, then cuts back to the live playhead under the fader, so the track keeps
 playing exactly in time.
+
+**Break pad (deck B, block right of HIGH):** select **BREAKS** and hold **R3**
+to loop a random file from `assets/breaks`; release to stop. The BPM is read
+from the filename (`170bpm_break.wav`, `break_174_bpm.mp3`, `LTJ_165`); 170 is
+the fallback. It is tempo-matched to deck B (or deck A if B is empty) by
+varispeed, so the pitch follows like pitching a break. It plays on the master
+bus.
 
 **Dub siren (deck A, block right of HIGH):** move the cursor onto **DUB** and
 press **L3** to arm it. Hold the stick:
@@ -287,6 +298,10 @@ aligned with jog nudge.
 - Only aarch64 has been tested on hardware. The cut/scratch gestures are
   tunable but currently one fixed set.
 - The dub siren is on deck A only for now; deck B's matching block is free.
+- The breaks pad is varispeed (pitch follows the tempo); keylocked breaks are a
+  possible follow-up.
+- Jungle breaks are not included in the repo/release; drop them in
+  `assets/breaks` with the BPM in the filename.
 - Some UI layout below the watch bar is still being iterated on the device.
 
 ## Roadmap / wanted

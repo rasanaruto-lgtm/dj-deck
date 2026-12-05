@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "BreakPad.h"
 #include "Deck.h"
 #include "DubSiren.h"
 #include "IAudioEngine.h"
@@ -32,6 +33,9 @@ public:
     void scratch(int deck, int dir) override;
     void dubSiren(int deck, int dir, float intensity) override;
     void dubSirenRelease(int deck) override;
+    void loadBreaks(const std::string& dir) override;
+    void breakPress(double targetBpm) override;
+    void breakRelease() override;
     void setVolume(int deck, float v) override;
     void setTempo(int deck, double tempo) override;
     void setEq(int deck, int band, float db) override;
@@ -61,6 +65,7 @@ private:
     std::atomic<float> master_{0.9f};
     MasterLimiter limiter_;
     DubSiren dub_; // master voice, independent of deck A
+    BreakPad breaks_; // master break pad, deck B UI
     std::atomic<float> limiterReduction_{1.0f};   // published to UI
     std::atomic<bool> syncedA_{false};
     std::atomic<bool> syncedB_{false};

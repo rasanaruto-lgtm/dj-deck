@@ -40,6 +40,12 @@ struct DeckSnapshot {
     bool dubActive = false;  // dub siren sounding (deck A)
     int  dubDir = -1;        // 0 up, 1 down, 2 left, 3 right, -1 idle
 
+    bool  breakActive = false;  // break pad sounding (deck B UI)
+    bool  breakLoading = false;
+    int   breakCount = 0;
+    double breakBpm = 0.0;
+    std::string breakName;
+
     std::shared_ptr<const std::vector<WaveformPeak>> peaks;
     std::shared_ptr<const BeatGrid> grid;
 };
@@ -75,6 +81,12 @@ public:
     // Dub siren (deck A): hold direction/intensity while the stick is deflected.
     virtual void dubSiren(int deck, int dir, float intensity) = 0;
     virtual void dubSirenRelease(int deck) = 0;
+
+    // Jungle break pad (deck B UI): plays a random break from assets/breaks
+    // while held, tempo-matched to `targetBpm`.
+    virtual void loadBreaks(const std::string& dir) = 0;
+    virtual void breakPress(double targetBpm) = 0;
+    virtual void breakRelease() = 0;
 
     virtual void setVolume(int deck, float v) = 0;
     virtual void setTempo(int deck, double tempo) = 0;

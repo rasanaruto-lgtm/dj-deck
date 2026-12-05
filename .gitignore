@@ -22,3 +22,7 @@ assets/music/*
 *.swp
 .idea/
 .vscode/
+
+# Breaks are user-supplied sample packs
+assets/breaks/*
+!assets/breaks/README.md

@@ -64,6 +64,9 @@ constexpr int kDubBlock = 1;
 // Centre block: bipolar low-pass / high-pass filter with an L3/R3 latch.
 constexpr int kFilterBlock = 4;
 
+// Deck B's block right of HIGH is the jungle break pad (hold R3).
+constexpr int kBreaksBlock = 1;
+
 }
 
 App::App() = default;
@@ -637,8 +640,17 @@ void App::onPadButton(int button, bool down) {
         case SDL_CONTROLLER_BUTTON_LEFTSTICK:  // L3 = deck A cursor/control toggle
             if (down) toggleControl(0);
             break;
-        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: // R3 = deck B cursor/control toggle
-            if (down) toggleControl(1);
+        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: // R3: break pad / deck B toggle
+            if (down) {
+                if (!browserOpen_ && cursorBlock_[1] == kBreaksBlock &&
+                    !controlActive_[1]) {
+                    startBreak();
+                } else {
+                    toggleControl(1);
+                }
+            } else {
+                engine_->breakRelease();
+            }
             break;
         default: break;
     }
@@ -675,6 +687,15 @@ void App::toggleMute(int deck) {
     }
     std::fprintf(stderr, "deck %c mute=%d\n", deck == 0 ? 'A' : 'B',
                  muted_[deck] ? 1 : 0);
+}
+
+void App::startBreak() {
+    const DeckSnapshot d1 = engine_->deck(1);
+    const DeckSnapshot d0 = engine_->deck(0);
+    double target = 170.0;
+    if (d1.loaded && d1.bpm > 0.0) target = d1.bpm * d1.tempo;
+    else if (d0.loaded && d0.bpm > 0.0) target = d0.bpm * d0.tempo;
+    engine_->breakPress(target);
 }
 
 float App::stickX(int deck) const {
@@ -801,7 +822,10 @@ void App::applySticks() {
     if (!pad_ || browserOpen_) {
         stickLastMs_ = 0;
         navLatch_[0] = navLatch_[1] = false;
-        if (engine_) engine_->dubSirenRelease(0);
+        if (engine_) {
+            engine_->dubSirenRelease(0);
+            engine_->breakRelease();
+        }
         return;
     }
 

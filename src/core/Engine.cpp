@@ -17,6 +17,10 @@ Engine::Engine(const AudioFormat& fmt)
     dub_.configure(fmt.sampleRate);
 }
 
+void Engine::loadBreaks(const std::string& dir) { breaks_.loadDirectory(dir); }
+void Engine::breakPress(double targetBpm) { breaks_.press(targetBpm); }
+void Engine::breakRelease() { breaks_.release(); }
+
 Deck& Engine::deckRef(int index) { return index == 0 ? a_ : b_; }
 const Deck& Engine::deckRef(int index) const { return index == 0 ? a_ : b_; }
 
@@ -40,6 +44,7 @@ void Engine::renderMaster(float* out, int frames) {
         out[i * 2 + 1] = tmpA_[i * 2 + 1] * gA + tmpB_[i * 2 + 1] * gB;
     }
     dub_.process(out, frames, 1.0f);
+    breaks_.process(out, frames, 0.65f);
     for (int i = 0; i < frames; ++i) {
         out[i * 2]     *= m;
         out[i * 2 + 1] *= m;
@@ -126,6 +131,13 @@ DeckSnapshot Engine::deck(int index) const {
     if (index == 0) {
         s.dubActive = dub_.sounding();
         s.dubDir = dub_.liveDir();
+    }
+    if (index == 1) {
+        s.breakActive = breaks_.active();
+        s.breakLoading = breaks_.loading();
+        s.breakCount = breaks_.count();
+        s.breakBpm = breaks_.bpm();
+        s.breakName = breaks_.name();
     }
     return s;
 }

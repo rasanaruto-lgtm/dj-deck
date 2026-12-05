@@ -43,6 +43,7 @@ set_source_files_properties(${BPM_C} PROPERTIES COMPILE_OPTIONS "-w")
 
 add_executable(dj_deck
   src/main.cpp
+  src/core/BreakPad.cpp
   src/core/Deck.cpp
   src/core/DubSiren.cpp
   src/core/Engine.cpp

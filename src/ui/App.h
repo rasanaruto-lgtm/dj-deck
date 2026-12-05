@@ -43,6 +43,7 @@ private:
     void draw();
     void toggleMute(int deck);
     void toggleControl(int deck);
+    void startBreak();
     float stickX(int deck) const;
     void adjustBpm(int deck, int delta);
     void stepBrowser(int delta);

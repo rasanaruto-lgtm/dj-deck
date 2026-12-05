@@ -21,6 +21,7 @@ namespace {
 // Must match kScratchBlock / kDubBlock in App.cpp.
 constexpr int kScratchBlockView = 7;
 constexpr int kDubBlockView = 1;
+constexpr int kBreaksBlockView = 1;
 
 SDL_Color sc(theme::Rgb c) { return SDL_Color{c.r, c.g, c.b, 255}; }
 
@@ -150,6 +151,57 @@ void drawMetricCell(SDL_Renderer* r, P& p, Rect box, const char* label,
         const int w = static_cast<int>(norm * barW);
         if (w > 0) fillRect(r, Rect{barX, barY, w, barH}, fg);
     }
+}
+
+// Deck B break pad. Hold R3 while this block is selected to loop a random
+// tempo-matched jungle break.
+void drawBreaksPad(SDL_Renderer* r, P& p, Rect box, bool cursor,
+                   const DeckSnapshot& s) {
+    const bool playing = s.breakActive;
+    const theme::Rgb face = playing ? theme::text : theme::panel;
+    const theme::Rgb fg   = playing ? theme::bg : theme::text;
+    const theme::Rgb sub  = playing ? theme::bg : theme::textDim;
+
+    fillRect(r, box, face);
+    drawBorder(r, box, playing ? theme::bg : theme::textDim);
+    if (cursor) drawCursorBox(r, box);
+
+    const char* cap = "BREAKS";
+    const int cw = p.pixelW(cap);
+    p.pixel(cap, box.x + (box.w - cw) / 2, box.y + 3, sub);
+
+    if (s.breakCount <= 0) {
+        const char* m = "EMPTY";
+        p.pixel(m, box.x + (box.w - p.pixelW(m)) / 2, box.y + 24, fg);
+        const char* n = "ADD FILES";
+        p.pixel(n, box.x + (box.w - p.pixelW(n)) / 2, box.y + 44, sub);
+        return;
+    }
+    if (s.breakLoading) {
+        const char* m = "LOAD";
+        p.pixel(m, box.x + (box.w - p.pixelW(m)) / 2, box.y + 28, fg);
+        return;
+    }
+    if (playing) {
+        const char* m = "PLAY";
+        p.pixel(m, box.x + (box.w - p.pixelW(m)) / 2, box.y + 20, fg);
+        char b[16];
+        std::snprintf(b, sizeof b, "%.0f", s.breakBpm);
+        const int bw = p.numberW(b);
+        p.number(b, box.x + (box.w - bw) / 2, box.y + 38, fg);
+        std::string name = s.breakName;
+        const size_t dot = name.find_last_of('.');
+        if (dot != std::string::npos) name = name.substr(0, dot);
+        for (char& c : name) if (c == '_' || c == '-') c = ' ';
+        name = fit(p, name, box.w - 8);
+        if (!name.empty())
+            p.pixel(name, box.x + (box.w - p.pixelW(name)) / 2, box.y + 56, sub);
+        return;
+    }
+    const char* m = "HOLD";
+    p.pixel(m, box.x + (box.w - p.pixelW(m)) / 2, box.y + 24, fg);
+    const char* n = "R3";
+    p.pixel(n, box.x + (box.w - p.pixelW(n)) / 2, box.y + 44, sub);
 }
 
 // Filter block: stick left = low-pass, centre = open, right = high-pass.
@@ -470,7 +522,8 @@ void drawDeck(SDL_Renderer* r, P& p, const DeckSnapshot& s, const DeckLayout& L,
                    active && cursorBlock == kDubBlockView,
                    s.dubActive, s.dubDir);
     } else {
-        drawBlock(L.cell[1], 1, -1); // deck B keeps this block free
+        drawBreaksPad(r, p, L.cell[1],
+                      !active && cursorBlock == kBreaksBlockView, s);
     }
     drawBlock(L.cell[2], 3, 1);     // MID
     drawFilterBlock(r, p, L.cell[3], !active && cursorBlock == 4,

@@ -19,11 +19,12 @@ if [[ ! -x "$BUILD/dj_deck" ]]; then
 fi
 
 rm -rf "$DIST"
-mkdir -p "$STAGE/assets/music"
+mkdir -p "$STAGE/assets/music" "$STAGE/assets/breaks"
 
 install -Dm755 "$BUILD/dj_deck" "$STAGE/dj_deck.$ARCH"
 cp -r "$ROOT/assets/fonts" "$STAGE/assets/"
 cp "$ROOT/assets/music/README.md" "$STAGE/assets/music/README.md"
+cp "$ROOT/assets/breaks/README.md" "$STAGE/assets/breaks/README.md"
 cp "$ROOT/port/port.json" "$ROOT/port/gameinfo.xml" "$ROOT/port/dj_deck.gptk" "$STAGE/"
 install -Dm755 "$ROOT/port/DJDeck.sh" "$DIST/DJDeck.sh"
 
