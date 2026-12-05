@@ -96,11 +96,15 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 | B | Cue deck B (hold to audition) |
 | D-pad Up | Sync deck A to deck B |
 | X | Sync deck B to deck A |
-| L1 / L2 | Scrub deck A; **L1** in the browser = go up a folder |
-| R1 / R2 | Scrub deck B forward / back |
+| L1 | Deck A loop start; in the browser = go up a folder |
+| L2 | Deck A loop end / leave loop |
+| R1 | Deck B loop start (rightmost shoulder) |
+| R2 | Deck B loop end / leave loop (inner shoulder) |
+| SELECT + L1/L2 | Scrub deck A forward / back |
+| SELECT + R1/R2 | Scrub deck B forward / back |
 | D-pad Left | Mute/unmute deck A |
 | Y | Mute/unmute deck B |
-| SELECT | Tap: open/close browser; hold ~1.5 s: quit |
+| SELECT + START | Open / close the track browser (either order) |
 | START | Hold = alt mode (shoulders trim BPM) |
 | MENU | Quit |
 | Left stick | Deck A: move the grid cursor, or adjust the active block |
@@ -125,12 +129,25 @@ to return to cursor mode.
 eighth, quarter on the right channel), **down = reverb**. Centre is dry/open; a
 diagonal combines filter with delay or reverb. While holding a direction, click
 **L3/R3** to latch the whole state and leave control mode; a padlock shows on the
-block. Move the stick on that block again to take control back.
+block. Move the stick on that block again to take control back. The fully closed
+low-pass and high-pass keep the track audible (a little resonance, gentler
+cutoff) instead of sounding muted.
 
-**Track browser:** tap **SELECT**. It opens in the last folder used (the music
-root initially). Folders are listed first, then tracks; a **.. BACK** row at the
-top (also **L1**) goes up a folder. **A/B** opens the highlighted folder or
-loads the highlighted track into deck A/B.
+**Loops (BPM-synced):** tap **L1** / **R1** at the playhead to set a loop start
+(it snaps to the beat grid); tap **L2** / **R2** to close the loop. The length
+snaps to the nearest musical division — **1/8, 1/4, 1/2, 1, 2, 3 or 4 beats** —
+so it always stays in time; tap the same end button again to leave the loop.
+The physical right buttons are ordered **L1 L2 R2 R1** left-to-right, so R1 is
+the outer shoulder and R2 the inner one, matching this mapping.
+
+**Scrub:** hold **SELECT** and use **L1/L2** for deck A or **R1/R2** for deck B
+(the plain shoulders are loops now).
+
+**Track browser:** hold **SELECT** and press **START** (either order) to open or
+close it. It opens in the last folder used (the music root initially). Folders
+are listed first, then tracks; a **.. BACK** row at the top (also **L1**) goes up
+a folder; **R1** jumps a page. **A/B** opens the highlighted folder or loads the
+highlighted track into deck A/B.
 
 Files show the BPM on the left. **X** toggles the sort between name and BPM;
 **Y** analyzes every track that does not have a BPM yet, in the background at
@@ -139,10 +156,11 @@ progress; press **Y** again to cancel). Analysis is independent of playback, so
 pause the decks for the fastest scan.
 
 Each result is cached per track in `/mnt/mmc/djdeck_cache`, **outside the port
-folder**, so it survives app updates. The browser and deck loads reuse the
-cache: an already-analyzed track is never re-analyzed when loaded on a deck.
-The old `assets/music/.bpm_cache.tsv` is migrated automatically. Delete the
-cache directory to force a full re-analysis.
+folder**, so it survives app updates and browser open/close. The browser and
+deck loads reuse the same cache: an already-analyzed track is never re-analyzed
+when loaded on a deck (the deck still has to decode the audio for playback, but
+skips the BPM analysis). The old `assets/music/.bpm_cache.tsv` is migrated
+automatically. Delete the cache directory to force a full re-analysis.
 
 **Scratch pad (bottom-right block):** move the cursor onto **SCR** and press
 **L3/R3** to arm it, then flick the stick once per scratch:

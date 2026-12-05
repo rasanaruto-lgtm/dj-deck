@@ -37,6 +37,10 @@ struct DeckSnapshot {
     bool scratching = false; // scratch gesture currently sounding
     int  scratchDir = 0;     // 0 up, 1 down, 2 left, 3 right
 
+    bool   loopActive = false;
+    double loopStart = 0.0;  // source seconds
+    double loopEnd = 0.0;
+
     bool filterLocked = false; // UI latch on the filter block
 
     bool dubActive = false;  // dub siren sounding (deck A)
@@ -66,6 +70,8 @@ public:
     virtual void togglePlay(int deck) = 0;
     virtual void setPlaying(int deck, bool playing) = 0;
     virtual void seek(int deck, double norm) = 0;
+    virtual void setLoop(int deck, double startSec, double endSec) = 0;
+    virtual void clearLoop(int deck) = 0;
     // CDJ-style cue: paused -> arm cue at playhead; playing -> jump to cue, pause.
     virtual void cue(int deck) = 0;
     // Cue audition: press while paused-at-cue plays; release stops and snaps back.

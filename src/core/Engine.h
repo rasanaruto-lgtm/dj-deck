@@ -25,6 +25,8 @@ public:
     void togglePlay(int deck) override;
     void setPlaying(int deck, bool playing) override;
     void seek(int deck, double norm) override;
+    void setLoop(int deck, double startSec, double endSec) override;
+    void clearLoop(int deck) override;
     void cue(int deck) override;
     bool loadTrackQuiet(int deck, const std::string& path); // no error_ write (thread-safe)
     void cuePress(int deck) override;

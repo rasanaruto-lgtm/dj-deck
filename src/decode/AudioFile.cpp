@@ -38,7 +38,7 @@ bool decodeFfmpeg(const std::string& path, int projectRate, std::vector<float>& 
 #ifndef _WIN32
     cmd = "nice -n 10 ";
 #endif
-    cmd += "ffmpeg -v error -nostdin -i \"";
+    cmd += "ffmpeg -threads 2 -v error -nostdin -i \"";
     cmd += path;
     cmd += "\"";
     if (maxSeconds > 0.0) {

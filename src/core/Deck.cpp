@@ -174,6 +174,7 @@ bool Deck::load(const std::string& path, std::string& error) {
         // the tempo glide from 1x for this track.
         tempo_.store(1.0);
         resetRate_.store(true);
+        loopActive_.store(false, std::memory_order_relaxed);
         // Ask the audio thread to reset the time-stretcher for the new track.
         seekPos_.store(0.0);
         seekReq_.store(true);
@@ -248,6 +249,10 @@ double Deck::renderDirect(const std::vector<float>& samples, long long fc,
         out[i * 2 + 1] = static_cast<float>(
             samples[i0 * 2 + 1] * (1.0 - frac) + samples[(i0 + 1) * 2 + 1] * frac);
         pos += rate;
+        if (loopOn_ && pos >= loopEndF_) {
+            const double len = loopEndF_ - loopStartF_;
+            if (len > 1.0) pos = loopStartF_ + std::fmod(pos - loopEndF_, len);
+        }
     }
     return ended ? static_cast<double>(fc) : pos;
 }
@@ -452,6 +457,8 @@ void Deck::process(float* out, int frames) {
         position_.store(sp);
         stretcher_.reset(sp);
         stretching_ = false;
+        loopActive_.store(false, std::memory_order_relaxed);
+        loopOn_ = false;
         scrubHold_ = 0.0;
         // A seek (or new track) cancels any running scratch gesture.
         scratchRun_ = false;
@@ -514,6 +521,15 @@ void Deck::process(float* out, int frames) {
     scrubHold_ = 0.0;
     const std::vector<float>& samples = *buf;
 
+    loopOn_ = loopActive_.load(std::memory_order_relaxed);
+    loopStartF_ = loopStartSec_.load(std::memory_order_relaxed) * sr_;
+    loopEndF_ = loopEndSec_.load(std::memory_order_relaxed) * sr_;
+    if (loopOn_ && !(loopStartF_ >= 0.0 && loopEndF_ > loopStartF_ + 2.0 &&
+                     loopEndF_ <= static_cast<double>(fc))) {
+        loopOn_ = false;
+    }
+    if (loopOn_) stretching_ = false;
+
     // Glide to the target tempo (~300 ms) so engaging sync while playing is a
     // smooth speed change rather than an instantaneous step.
     const double targetRate = tempo_.load(std::memory_order_relaxed);
@@ -563,12 +579,13 @@ void Deck::process(float* out, int frames) {
         float* dst = out + written * 2;
         // Direct path (not synced): straight read at `rate` (1x, or nudge
         // varispeed), no WSOLA. Keeps two decks cheap and scrubbing click-free.
-        const bool useStretch = std::fabs(rateSmooth_ - 1.0) >= 0.012;
+        const bool useStretch =
+            !loopOn_ && std::fabs(rateSmooth_ - 1.0) >= 0.012;
         if (!useStretch) {
             stretching_ = false;
             const double pos = position_.load(std::memory_order_relaxed);
             const double end =
-                (rate == 1.0 && pos == std::floor(pos))
+                (!loopOn_ && rate == 1.0 && pos == std::floor(pos))
                     ? renderDirectUnity(samples, fc, pos, dst, rem, ended)
                     : renderDirect(samples, fc, pos, rate, dst, rem, ended);
             position_.store(end, std::memory_order_relaxed);
@@ -699,6 +716,17 @@ void Deck::seekNorm(double norm) {
     seekReq_.store(true);
 }
 
+void Deck::setLoop(double startSec, double endSec) {
+    if (endSec <= startSec + 0.02) { clearLoop(); return; }
+    loopStartSec_.store(startSec, std::memory_order_relaxed);
+    loopEndSec_.store(endSec, std::memory_order_relaxed);
+    loopActive_.store(true, std::memory_order_relaxed);
+}
+
+void Deck::clearLoop() {
+    loopActive_.store(false, std::memory_order_relaxed);
+}
+
 void Deck::cue() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!loaded_.load()) return;
@@ -798,6 +826,9 @@ DeckSnapshot Deck::snapshot() const {
     s.delay    = delay_.load();
     s.scratching = scratchOn_.load();
     s.scratchDir = scratchDirNow_.load();
+    s.loopActive = loopActive_.load();
+    s.loopStart = loopStartSec_.load();
+    s.loopEnd = loopEndSec_.load();
     return s;
 }
 

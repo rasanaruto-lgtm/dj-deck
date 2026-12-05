@@ -58,6 +58,7 @@ private:
     // Track browser.
     void refreshBrowser();
     void toggleBrowser();
+    void loopKey(int deck, bool setEnd);
     void loadSelectedTrack(int deck);
     void activateBrowserItem(int deck);
     int browserItemCount() const;
@@ -121,8 +122,10 @@ private:
     bool padL1_ = false, padL2_ = false, padR1_ = false, padR2_ = false;
     bool padStart_ = false, padBack_ = false;
     bool padStartPrev_ = false;
-    bool startAltHeld_ = false;  // START held: shoulders trim BPM
-    bool padL2Prev_ = false, padR2Prev_ = false;
+    bool startAltHeld_ = false;  // START held (alone): shoulders trim BPM
+    double loopStartSec_[2] = {0.0, 0.0};
+    bool   loopArmed_[2] = {false, false};
+    bool padL2Prev_ = false, padR1Prev_ = false;
     bool exitComboHeld_ = false;
     unsigned int exitComboMs_ = 0;
 
@@ -146,7 +149,7 @@ private:
     unsigned int browserNextRepeatMs_ = 0;
     int browserRepeatCount_ = 0;
 
-    // Exit: MENU (guide) = quit; hold SELECT ~1.5 s = quit; short SELECT = browser.
+    // SELECT is a modifier: SELECT+START browser, SELECT+shoulders scrub.
     bool padGuideQuit_ = false;
     bool backHeld_ = false, backQuit_ = false;
     unsigned int backDownMs_ = 0;

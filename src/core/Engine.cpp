@@ -80,6 +80,10 @@ bool Engine::loadTrackQuiet(int deck, const std::string& path) {
 void Engine::togglePlay(int deck) { deckRef(deck).togglePlay(); }
 void Engine::setPlaying(int deck, bool playing) { deckRef(deck).setPlaying(playing); }
 void Engine::seek(int deck, double norm) { deckRef(deck).seekNorm(norm); }
+void Engine::setLoop(int deck, double startSec, double endSec) {
+    deckRef(deck).setLoop(startSec, endSec);
+}
+void Engine::clearLoop(int deck) { deckRef(deck).clearLoop(); }
 void Engine::cue(int deck) { deckRef(deck).cue(); }
 void Engine::cuePress(int deck) { deckRef(deck).cuePress(); }
 void Engine::cueRelease(int deck) { deckRef(deck).cueRelease(); }

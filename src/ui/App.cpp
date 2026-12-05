@@ -146,6 +146,16 @@ bool App::init() {
     }
 
     musicDir_ = baseDir + "assets/music";
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        std::string cacheDir = "/mnt/mmc/djdeck_cache";
+        if (!fs::is_directory("/mnt/mmc", ec))
+            cacheDir = baseDir + "djdeck_cache";
+        AnalysisCache::configure(cacheDir);
+        std::fprintf(stderr, "analysis cache: %s\n", cacheDir.c_str());
+    }
+    loadBpmCache();
     engine_->loadBreaks(baseDir + "assets/breaks");
     refreshBrowser();
 
@@ -415,7 +425,7 @@ void App::handleEvents(bool& quit) {
                     case SDLK_ESCAPE: quit = true; break;
 
                     // Y = mute/unmute deck B. TAB is the desktop browser key;
-                    // on the device a short SELECT tap opens the browser.
+                    // on the device SELECT+START opens the browser.
                     case SDLK_y:
                         if (browserOpen_) startAnalyzeAll();
                         else toggleMute(1);
@@ -579,7 +589,7 @@ void App::handleEvents(bool& quit) {
         quit = true;
     }
 
-    // Pad-based exit: SELECT+START or L1+R1 held ~2 s.
+    // MENU quits; SELECT and the shoulders are control modifiers now.
     updatePadExit(quit);
 }
 
@@ -628,42 +638,55 @@ void App::onPadButton(int button, bool down) {
                 else toggleMute(1);
             }
             break;
-        case SDL_CONTROLLER_BUTTON_BACK:   // SELECT: tap = browser, hold = quit
+        case SDL_CONTROLLER_BUTTON_BACK:   // SELECT: modifier; SELECT+START browser
             if (down) {
-                backHeld_ = true; backQuit_ = false; backDownMs_ = SDL_GetTicks();
+                backHeld_ = true;
+                if (startAltHeld_) { toggleBrowser(); startAltHeld_ = false; }
             } else {
-                if (backHeld_ && !backQuit_ &&
-                    (SDL_GetTicks() - backDownMs_) < 1500) toggleBrowser();
                 backHeld_ = false;
             }
             break;
-        case SDL_CONTROLLER_BUTTON_START:  // START = alt mode latch
-            startAltHeld_ = down;
+        case SDL_CONTROLLER_BUTTON_START:  // START: alt mode; SELECT+START browser
             if (down) {
-                // Alt mode owns the shoulders/triggers, so stop any scrub.
-                padL1_ = padL2_ = padR1_ = padR2_ = false;
+                if (backHeld_) { toggleBrowser(); startAltHeld_ = false; }
+                else startAltHeld_ = true;
+                if (startAltHeld_) padL1_ = padL2_ = padR1_ = padR2_ = false;
+            } else {
+                startAltHeld_ = false;
             }
             break;
         case SDL_CONTROLLER_BUTTON_GUIDE:  // MENU = quit
             if (down) padGuideQuit_ = true;
             break;
-        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  // L1 = scrub A / browser back
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  // L1: loop start A; SELECT+L1 scrub A
             if (down && startAltHeld_) { adjustBpm(0, 1); break; }
-            padL1_ = down;
-            if (browserOpen_ && down) {
-                const std::string p = browserParentPath();
-                if (!p.empty()) {
-                    browserDir_ = p;
-                    browserIndex_ = 0;
-                    refreshBrowser();
+            if (browserOpen_) {
+                if (down) {
+                    const std::string p = browserParentPath();
+                    if (!p.empty()) {
+                        browserDir_ = p;
+                        browserIndex_ = 0;
+                        refreshBrowser();
+                    }
                 }
+                break;
+            }
+            if (down) {
+                if (backHeld_) padL1_ = true;   // SELECT + L1: scrub deck A forward
+                else loopKey(0, false);         // plain L1: set loop start A
+            } else {
+                padL1_ = false;
             }
             break;
-        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // R1 = scrub B / alt: BPM +1
-            if (down && startAltHeld_) { adjustBpm(1, 1); break; }
-            padR1_ = down;
-            if (browserOpen_ && down)
-                browserIndex_ = std::min(browserItemCount() - 1, browserIndex_ + 10);
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // physical right inner = R2
+            if (down && startAltHeld_) { adjustBpm(1, -1); break; }
+            if (browserOpen_) break;
+            if (down) {
+                if (backHeld_) padR2_ = true;   // SELECT + R2: scrub deck B back
+                else loopKey(1, true);          // plain R2: loop end/exit B
+            } else {
+                padR2_ = false;
+            }
             break;
         case SDL_CONTROLLER_BUTTON_LEFTSTICK:  // L3 = deck A cursor/control toggle
             if (down) toggleControl(0);
@@ -688,18 +711,26 @@ void App::onPadButton(int button, bool down) {
 void App::onPadAxis(int axis, int value) {
     // Triggers are read from axis events; stick axes are polled in applySticks()
     // so we can do smooth relative control (deflect to change, release to hold).
-    if (axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) {
+    if (axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) {  // L2
         const bool pressed = value > 16000;
-        if (startAltHeld_ && pressed && !padL2Prev_) adjustBpm(0, -1);
-        padL2_ = startAltHeld_ ? false : pressed;
+        if (pressed && !padL2Prev_) {
+            if (startAltHeld_) adjustBpm(0, -1);
+            else if (!browserOpen_ && !backHeld_) loopKey(0, true); // loop end/exit A
+        }
+        padL2_ = (!startAltHeld_ && backHeld_ && !browserOpen_) ? pressed : false;
         padL2Prev_ = pressed;
         return;
     }
-    if (axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+    if (axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {  // physical right outer = R1
         const bool pressed = value > 16000;
-        if (startAltHeld_ && pressed && !padR2Prev_) adjustBpm(1, -1);
-        padR2_ = startAltHeld_ ? false : pressed;
-        padR2Prev_ = pressed;
+        if (pressed && !padR1Prev_) {
+            if (startAltHeld_) adjustBpm(1, 1);
+            else if (browserOpen_)
+                browserIndex_ = std::min(browserItemCount() - 1, browserIndex_ + 10);
+            else if (!backHeld_) loopKey(1, false); // loop start B
+        }
+        padR1_ = (!startAltHeld_ && backHeld_ && !browserOpen_) ? pressed : false;
+        padR1Prev_ = pressed;
         return;
     }
 }
@@ -930,20 +961,7 @@ void App::updatePadExit(bool& quit) {
     // MENU button quits immediately.
     if (padGuideQuit_) { padGuideQuit_ = false; quit = true; }
 
-    // Hold SELECT ~1.5 s to quit (short tap is the browser toggle).
-    if (backHeld_ && !backQuit_ && (now - backDownMs_) >= 1500u) {
-        backQuit_ = true;
-        quit = true;
-    }
-
-    // Backup: hold L1+R1 ~2 s to quit.
-    const bool combo = (padL1_ && padR1_);
-    if (combo) {
-        if (!exitComboHeld_) { exitComboHeld_ = true; exitComboMs_ = now; }
-        else if (now - exitComboMs_ >= 2000u) { exitComboHeld_ = false; quit = true; }
-    } else {
-        exitComboHeld_ = false;
-    }
+    (void)now;
 }
 
 void App::applySticks() {
@@ -1215,7 +1233,7 @@ void App::draw() {
                 aDir = (ks[SDL_SCANCODE_1] ? 1 : 0) - (ks[SDL_SCANCODE_2] ? 1 : 0);
                 bDir = (ks[SDL_SCANCODE_3] ? 1 : 0) - (ks[SDL_SCANCODE_4] ? 1 : 0);
             }
-            if (!startAltHeld_) {
+            if (!startAltHeld_ && backHeld_) { // SELECT + shoulders = scrub
                 if (padL1_) aDir = 1;  // L1 scrub deck A forward
                 if (padL2_) aDir = -1; // L2 scrub deck A back
                 if (padR1_) bDir = 1;  // R1 scrub deck B forward
@@ -1340,7 +1358,6 @@ void App::refreshBrowser() {
     }
 
     browserParent_ = (browserDir_ != root);
-    loadBpmCache();
     sortBrowser();
     if (!sel.empty()) {
         for (int i = 0; i < browserItemCount(); ++i) {
@@ -1350,6 +1367,54 @@ void App::refreshBrowser() {
     if (browserIndex_ >= browserItemCount()) browserIndex_ = 0;
     std::fprintf(stderr, "browser: %s (%zu folders, %zu tracks)\n",
                  browserDir_.c_str(), browserDirs_.size(), browserTracks_.size());
+}
+
+void App::loopKey(int deck, bool setEnd) {
+    const DeckSnapshot d = engine_->deck(deck);
+    if (!d.loaded) return;
+
+    if (setEnd) {
+        // Second press on the end button leaves the loop.
+        if (d.loopActive) {
+            engine_->clearLoop(deck);
+            loopArmed_[deck] = false;
+            return;
+        }
+        if (!loopArmed_[deck]) return;
+        const double bpm = d.bpm > 1.0 ? d.bpm : 120.0;
+        double elapsed = d.position - loopStartSec_[deck];
+        if (elapsed <= 0.0) return;
+        const double beats = elapsed * bpm / 60.0;
+        static const double kDiv[] = {0.125, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0};
+        double best = kDiv[0];
+        for (double v : kDiv)
+            if (std::fabs(beats - v) < std::fabs(beats - best)) best = v;
+        const double len = best * 60.0 / bpm;  // source seconds
+        double start = loopStartSec_[deck];
+        if (d.duration > 0.0 && start + len > d.duration)
+            start = std::max(0.0, d.duration - len);
+        const double end = start + len;
+        if (end > start + 0.02) {
+            engine_->setLoop(deck, start, end);
+            loopStartSec_[deck] = start;
+        }
+        loopArmed_[deck] = false;
+        return;
+    }
+
+    // Start: snap to the beat at or before the playhead, then wait for the end.
+    engine_->clearLoop(deck);
+    double start = d.position;
+    if (d.grid && !d.grid->beats.empty()) {
+        const auto& beats = d.grid->beats;
+        auto it = std::lower_bound(beats.begin(), beats.end(), d.position);
+        if (it != beats.begin()) --it;
+        if (it != beats.end() && *it <= d.position) start = *it;
+    }
+    if (start < 0.0) start = 0.0;
+    if (d.duration > 0.0 && start > d.duration) start = d.duration;
+    loopStartSec_[deck] = start;
+    loopArmed_[deck] = true;
 }
 
 void App::toggleBrowser() {
@@ -1374,7 +1439,9 @@ void App::loadSelectedTrack(int deck) {
     if (path.empty()) return;
     synced_[deck] = false;
     pendingSync_[deck] = false;
+    loopArmed_[deck] = false;
     engine_->setSynced(deck, false);
+    engine_->clearLoop(deck);
     browserOpen_ = false; // loading a track closes the browser
     std::fprintf(stderr, "load deck %d: %s\n", deck, path.c_str());
 
@@ -1383,8 +1450,16 @@ void App::loadSelectedTrack(int deck) {
         // Decode/peak work must not starve the 256-frame audio callback.
         setpriority(PRIO_PROCESS, 0, 10);
 #endif
-        if (!engine_->loadTrackQuiet(deck, path))
+        if (engine_->loadTrackQuiet(deck, path)) {
+            const DeckSnapshot s = engine_->deck(deck);
+            if (s.bpm > 0.0) {
+                std::lock_guard<std::mutex> lock(bpmMutex_);
+                bpmCache_[path] = s.bpm;
+                bpmDirty_.store(true);
+            }
+        } else {
             std::fprintf(stderr, "load deck %d failed\n", deck);
+        }
     });
 }
 
@@ -1609,9 +1684,9 @@ void App::drawBrowser() {
         text_->tiny(st, 12, 28, white);
     } else {
         std::string hint =
-            std::string("UP/DOWN  A/B OPEN/LOAD  L1 BACK  X=SORT ") +
+            std::string("UP/DOWN  A/B OPEN/LOAD  L1 BACK  R1 PAGE  X=SORT ") +
             (browserSortBpm_ ? "BPM" : "NAME") +
-            "  Y=ANALYZE ALL  SELECT=CLOSE";
+            "  Y=ANALYZE ALL  SELECT+START=CLOSE";
         while (!hint.empty() && text_->tinyW(hint) > W - 24) hint.pop_back();
         text_->tiny(hint, 12, 28, dim);
     }

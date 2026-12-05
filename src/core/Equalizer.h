@@ -130,15 +130,16 @@ struct Equalizer {
                 if (filter < 0.0f) {
                     if (wasBypass || !wasLP) lpf.reset();
                     const double t = std::clamp(static_cast<double>(-filter), 0.0, 1.0);
-                    // 20 kHz open -> 80 Hz fully closed.
-                    const double fc = 20000.0 * std::pow(80.0 / 20000.0, t);
-                    lpf.lowpass(sr, fc, 0.707);
+                    // Keep the fully-closed low-pass audible; a little Q adds
+                    // presence around the cutoff instead of going silent.
+                    const double fc = 20000.0 * std::pow(380.0 / 20000.0, t);
+                    lpf.lowpass(sr, fc, 0.707 + 0.45 * t);
                 } else {
                     if (wasBypass || wasLP) hpf.reset();
                     const double t = std::clamp(static_cast<double>(filter), 0.0, 1.0);
-                    // 20 Hz open -> 10 kHz fully closed.
-                    const double fc = 20.0 * std::pow(10000.0 / 20.0, t);
-                    hpf.highpass(sr, fc, 0.707);
+                    // 20 Hz open -> 4.5 kHz fully closed, with mild resonance.
+                    const double fc = 20.0 * std::pow(4500.0 / 20.0, t);
+                    hpf.highpass(sr, fc, 0.707 + 0.35 * t);
                 }
             }
         }
