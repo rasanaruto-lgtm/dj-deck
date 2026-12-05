@@ -10,6 +10,7 @@
 #include "AudioFormat.h"
 #include "BeatGrid.h"
 #include "Equalizer.h"
+#include "ModFx.h"
 #include "TimeStretcher.h"
 
 namespace dj {
@@ -43,6 +44,8 @@ public:
     void setTempo(double tempo);
     void setEq(int band, float db);
     void setFilter(float v);
+    void setChorus(float v);
+    void setPhaser(float v);
     void setBpm(double b) { bpm_.store(b); }
     // Jog nudge: -1 back / 0 release / +1 forward.
     void setNudge(int dir) { nudgeDir_.store(dir < 0 ? -1 : (dir > 0 ? 1 : 0)); }
@@ -68,6 +71,8 @@ public:
     float  volume() const { return volume_.load(); }
     float  eq(int band) const;
     float  filter() const { return filter_.load(); }
+    float  chorus() const { return chorus_.load(); }
+    float  phaser() const { return phaser_.load(); }
     double sampleRate() const { return sr_; }
     bool   scratching() const { return scratchOn_.load(); }
     int    scratchDir() const { return scratchDirNow_.load(); }
@@ -118,6 +123,8 @@ private:
     std::atomic<float>  eqMid_{0.0f};
     std::atomic<float>  eqHigh_{0.0f};
     std::atomic<float>  filter_{0.0f};
+    std::atomic<float>  chorus_{0.0f};
+    std::atomic<float>  phaser_{0.0f};
     std::atomic<double> bpm_{120.0};
     std::atomic<int>    nudgeDir_{0};
 
@@ -142,6 +149,7 @@ private:
     float  scratchLpR_ = 0.0f;
 
     Equalizer eq_;
+    ModFx mod_;
     bool eqWasNeutral_ = true;
     float smoothGain_ = 0.0f;
     double rateSmooth_ = 1.0;   // audio-thread tempo glide (sync = smooth)

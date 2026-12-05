@@ -64,6 +64,9 @@ constexpr int kDubBlock = 1;
 // Centre block: bipolar low-pass / high-pass filter with an L3/R3 latch.
 constexpr int kFilterBlock = 4;
 
+// Bottom-middle block: X axis = chorus amount, Y axis = phaser amount.
+constexpr int kModBlock = 6;
+
 // Deck B's block right of HIGH is the jungle break pad (hold R3).
 constexpr int kBreaksBlock = 1;
 
@@ -733,7 +736,29 @@ float App::stickX(int deck) const {
     return std::fabs(v) < 0.15f ? 0.0f : v;
 }
 
+float App::stickY(int deck) const {
+    if (!pad_) return 0.0f;
+    const auto axis = deck == 0 ? SDL_CONTROLLER_AXIS_LEFTY
+                                : SDL_CONTROLLER_AXIS_RIGHTY;
+    const float v = SDL_GameControllerGetAxis(pad_, axis) / 32767.0f;
+    return std::fabs(v) < 0.15f ? 0.0f : v;
+}
+
 void App::toggleControl(int deck) {
+    // MOD: hold the stick on the chorus/phaser pad and click to latch both
+    // axes and leave control mode.
+    if (controlActive_[deck] && cursorBlock_[deck] == kModBlock) {
+        const float x = stickX(deck);
+        const float y = stickY(deck);
+        if (std::fabs(x) > 0.15f || std::fabs(y) > 0.15f) {
+            engine_->setChorus(deck, std::clamp(std::fabs(x), 0.0f, 1.0f));
+            engine_->setPhaser(deck, std::clamp(std::fabs(y), 0.0f, 1.0f));
+            modLocked_[deck] = true;
+            controlActive_[deck] = false;
+            navLatch_[deck] = true;
+            return;
+        }
+    }
     // FILTER: holding the stick left/right and clicking the stick latches the
     // filter and leaves control mode, so it survives releasing the stick.
     if (controlActive_[deck] && cursorBlock_[deck] == kFilterBlock) {
@@ -937,6 +962,17 @@ void App::applySticks() {
         engine_->setFilter(deck, std::clamp(x, -1.0f, 1.0f));
     };
 
+    // Chorus/phaser: X axis = chorus amount, Y axis = phaser amount. Absolute;
+    // touching the stick while latched takes control back.
+    auto modPad = [&](int deck, float x, float y) {
+        if (modLocked_[deck]) {
+            if (std::fabs(x) <= 0.15f && std::fabs(y) <= 0.15f) return;
+            modLocked_[deck] = false;
+        }
+        engine_->setChorus(deck, std::clamp(std::fabs(x), 0.0f, 1.0f));
+        engine_->setPhaser(deck, std::clamp(std::fabs(y), 0.0f, 1.0f));
+    };
+
     // Dub siren: continuous while the stick is held, release at centre.
     auto dubPad = [&](int deck, float x, float y) {
         if (deck != 0) return;
@@ -952,6 +988,7 @@ void App::applySticks() {
         if (cursorBlock_[0] == kDubBlock) dubPad(0, lx, ly);
         else if (cursorBlock_[0] == kScratchBlock) scratchFlick(0, lx, ly);
         else if (cursorBlock_[0] == kFilterBlock) filterPad(0, lx);
+        else if (cursorBlock_[0] == kModBlock) modPad(0, lx, ly);
         else adjust(0, ly);
     } else {
         navigate(0, lx, ly);
@@ -959,6 +996,7 @@ void App::applySticks() {
     if (controlActive_[1]) {
         if (cursorBlock_[1] == kScratchBlock) scratchFlick(1, rx, ry);
         else if (cursorBlock_[1] == kFilterBlock) filterPad(1, rx);
+        else if (cursorBlock_[1] == kModBlock) modPad(1, rx, ry);
         else adjust(1, ry);
     } else {
         navigate(1, rx, ry);
@@ -1131,6 +1169,8 @@ void App::draw() {
     DeckSnapshot snapB = engine_->deck(1);
     snapA.filterLocked = filterLocked_[0];
     snapB.filterLocked = filterLocked_[1];
+    snapA.modLocked = modLocked_[0];
+    snapB.modLocked = modLocked_[1];
     if (breakHeld_) engine_->breakSetTarget(breakTargetBpm(snapA, snapB));
     updateSync(snapA, snapB);
 

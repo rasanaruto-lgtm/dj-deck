@@ -18,8 +18,8 @@ packaged, armhf is untested (see [Building](#building)).
   engaged when the tempo actually changes.
 - Background **beat analysis** (BPM + beat/downbeat grid) from a bundled port of
   brick-cdj's detector with kissfft.
-- Per-deck **low/mid/high EQ**, a **bipolar low-pass/high-pass filter**, and a
-  **bipolar volume fader**.
+- Per-deck **low/mid/high EQ**, a **bipolar low-pass/high-pass filter**, a
+  **chorus/phaser** pad, and a **bipolar volume fader**.
 - **Scratch pad**: one grid block is a performance pad. In control mode a stick
   flick fires a short, BPM-synced scratch, with a different motion per direction.
   The gesture reads around the playhead and cuts back to it, so the track stays
@@ -33,6 +33,9 @@ packaged, armhf is untested (see [Building](#building)).
   that started playing. BPM comes from the filename or parent folder; WAVs are
   decoded natively and one is pre-decoded in the background, so pressing R3 is
   instant. Playback is varispeed (pitch follows, like pitching a break).
+- **Chorus / phaser** (bottom-middle pad, both decks): X axis = chorus amount,
+  Y axis = phaser amount; absolute like the filter, with the same **L3/R3**
+  latch.
 - **CUE** audition, **PLAY**, **SYNC** with octave folding (e.g. 70 -> 140 to
   match the other deck), and a recursive **track browser**.
 - Zero-latency **three-band master limiter** with a level meter that turns red
@@ -100,8 +103,9 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 
 Each deck is a 3x3 grid: left column HIGH / MID / LOW, centre FILTER, right
 column the volume fader (spanning two rows), plus a **SCRATCH** pad in the
-bottom-right cell. Deck A also has a **DUB** pad in the block to the right of
-HIGH; deck B's block to the right of HIGH is the **BREAKS** pad.
+bottom-right cell, and the bottom-middle block is the **CHORUS/PHASER** pad on
+both decks. Deck A also has a **DUB** pad in the block to the right of HIGH;
+deck B's block to the right of HIGH is the **BREAKS** pad.
 
 In **cursor mode** the current block has a thick black outline and the stick
 moves the highlight. Press **L3/R3** to enter **control mode** for that block:
@@ -112,6 +116,12 @@ to return to cursor mode.
 **centre = open**, **right = high-pass**. While holding the stick to a side,
 click **L3/R3** to latch the filter and leave control mode; a small padlock
 shows on the block. Move the stick on that block again to take control back.
+
+**Chorus / phaser (bottom-middle block, both decks):** absolute stick control:
+horizontal = chorus amount, vertical = phaser amount (centre = dry). While
+holding a side, click **L3/R3** to latch both and leave control mode; the pad
+shows two bars and a padlock. Move the stick on that block again to take control
+back.
 
 **Scratch pad (bottom-right block):** move the cursor onto **SCR** and press
 **L3/R3** to arm it, then flick the stick once per scratch:
@@ -226,6 +236,7 @@ src/
     DubSiren.cpp/.h        saw+sub siren, sine LFO, low-pass, tape echo, reverb
     TimeStretcher.cpp/.h   streaming WSOLA 20 ms/40 ms (pitch-preserving tempo)
     Equalizer.h            per-deck low/mid/high + bipolar LP/HP filter
+    ModFx.h                per-deck chorus + 4-stage phaser
     MasterLimiter.h        zero-latency 3-band + final peak limiter
     BeatGrid.h             beat/downbeat grid + BPM
     IAudioEngine.h         UI-facing interface + DeckSnapshot

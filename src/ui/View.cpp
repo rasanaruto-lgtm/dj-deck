@@ -204,6 +204,49 @@ void drawBreaksPad(SDL_Renderer* r, P& p, Rect box, bool cursor,
     p.pixel(n, box.x + (box.w - p.pixelW(n)) / 2, box.y + 44, sub);
 }
 
+// Bottom-middle block: X axis = chorus amount, Y axis = phaser amount.
+void drawModPad(SDL_Renderer* r, P& p, Rect box, bool cursor, bool active,
+                float chorus, float phaser, bool locked) {
+    const theme::Rgb face  = active ? theme::text : theme::panel;
+    const theme::Rgb fg    = active ? theme::bg : theme::text;
+    const theme::Rgb sub   = active ? theme::bg : theme::textDim;
+    const theme::Rgb track = active ? theme::textDim : theme::slider;
+
+    if (active) fillRect(r, Rect{box.x - 3, box.y - 3, box.w + 6, box.h + 6}, theme::text);
+    fillRect(r, box, face);
+    drawBorder(r, box, active ? theme::bg : theme::textDim);
+    if (cursor && !active) drawCursorBox(r, box);
+
+    const float c = std::clamp(chorus, 0.0f, 1.0f);
+    const float ph = std::clamp(phaser, 0.0f, 1.0f);
+    const int barX = box.x + 8;
+    const int barW = box.w - 16;
+    const int barH = 5;
+
+    const char* c1 = "CHORUS";
+    p.pixel(c1, box.x + (box.w - p.pixelW(c1)) / 2, box.y + 2, sub);
+    const int y1 = box.y + 19;
+    fillRect(r, Rect{barX, y1, barW, barH}, track);
+    const int f1 = static_cast<int>(c * (barW - 1));
+    if (f1 > 0) fillRect(r, Rect{barX, y1, f1, barH}, fg);
+
+    const char* c2 = "PHASER";
+    p.pixel(c2, box.x + (box.w - p.pixelW(c2)) / 2, box.y + 30, sub);
+    const int y2 = box.y + 47;
+    fillRect(r, Rect{barX, y2, barW, barH}, track);
+    const int f2 = static_cast<int>(ph * (barW - 1));
+    if (f2 > 0) fillRect(r, Rect{barX, y2, f2, barH}, fg);
+
+    if (locked) {
+        const int lx = box.x + box.w - 13, ly = box.y + box.h - 14;
+        fillRect(r, Rect{lx, ly + 3, 9, 7}, fg);
+        fillRect(r, Rect{lx + 2, ly, 2, 4}, fg);
+        fillRect(r, Rect{lx + 5, ly, 2, 4}, fg);
+        fillRect(r, Rect{lx + 2, ly - 1, 5, 2}, fg);
+        fillRect(r, Rect{lx + 4, ly + 5, 2, 3}, face);
+    }
+}
+
 // Filter block: stick left = low-pass, centre = open, right = high-pass.
 // The small padlock appears when the filter was latched with L3/R3.
 void drawFilterBlock(SDL_Renderer* r, P& p, Rect box, bool cursor, bool active,
@@ -529,7 +572,8 @@ void drawDeck(SDL_Renderer* r, P& p, const DeckSnapshot& s, const DeckLayout& L,
     drawFilterBlock(r, p, L.cell[3], !active && cursorBlock == 4,
                     active && cursorBlock == 4, s.filter, s.filterLocked);
     drawBlock(L.footer[0], 5, 0);   // LOW
-    drawBlock(L.footer[1], 6, -1);  // empty (future)
+    drawModPad(r, p, L.footer[1], !active && cursorBlock == 6,
+               active && cursorBlock == 6, s.chorus, s.phaser, s.modLocked);
     drawScratchPad(r, p, L.footer[2],
                    !active && cursorBlock == kScratchBlockView,
                    active && cursorBlock == kScratchBlockView,

@@ -84,6 +84,7 @@ const ScratchPoint kFlareGain[] = {{0.00, 1.0}, {0.28, 1.0}, {0.31, 0.0}};
 
 Deck::Deck(double sampleRate) : sr_(sampleRate) {
     stretcher_.configure(static_cast<int>(sr_));
+    mod_.configure(sr_);
     crossBuf_.resize(8192 * 2);
     scratchBuf_.resize(8192 * 2);
 }
@@ -424,6 +425,7 @@ void Deck::process(float* out, int frames) {
         scratchReq_.store(-1, std::memory_order_relaxed);
         fadeInFrames_ = 0;
         scratchSnap_ = false;
+        mod_.reset();
     }
 
     if (resetRate_.exchange(false, std::memory_order_relaxed)) {
@@ -469,6 +471,7 @@ void Deck::process(float* out, int frames) {
         scratchReq_.store(-1, std::memory_order_relaxed);
         fadeInFrames_ = 0;
         scratchSnap_ = false;
+        mod_.reset();
         std::fill(out, out + frames * 2, 0.0f);
         return;
     }
@@ -585,19 +588,22 @@ void Deck::process(float* out, int frames) {
 
     if (std::fabs(targetGain - smoothGain_) < 1.0e-4f) smoothGain_ = targetGain;
     float g = smoothGain_;
-    if (!eqActive && targetGain == 1.0f && smoothGain_ == 1.0f) {
-        // Unity gain and flat EQ: the render above is already the final signal.
-    } else if (eqActive) {
-        for (int i = 0; i < frames; ++i) {
-            g += (targetGain - g) * 0.002f;
-            out[i * 2]     = eq_.process(out[i * 2], 0) * g;
-            out[i * 2 + 1] = eq_.process(out[i * 2 + 1], 1) * g;
-        }
+    mod_.setAmounts(chorus_.load(), phaser_.load());
+    const bool modActive = mod_.active();
+    if (!eqActive && !modActive && targetGain == 1.0f && smoothGain_ == 1.0f) {
+        // Unity gain, flat EQ and dry FX: the render is already the final signal.
     } else {
         for (int i = 0; i < frames; ++i) {
             g += (targetGain - g) * 0.002f;
-            out[i * 2]     *= g;
-            out[i * 2 + 1] *= g;
+            float l = out[i * 2];
+            float r = out[i * 2 + 1];
+            if (eqActive) {
+                l = eq_.process(l, 0);
+                r = eq_.process(r, 1);
+            }
+            if (modActive) mod_.process(l, r);
+            out[i * 2]     = l * g;
+            out[i * 2 + 1] = r * g;
         }
     }
     smoothGain_ = g;
@@ -722,6 +728,8 @@ void Deck::setEq(int band, float db) {
 }
 
 void Deck::setFilter(float v) { filter_.store(std::clamp(v, -1.0f, 1.0f)); }
+void Deck::setChorus(float v) { chorus_.store(std::clamp(v, 0.0f, 1.0f)); }
+void Deck::setPhaser(float v) { phaser_.store(std::clamp(v, 0.0f, 1.0f)); }
 
 DeckSnapshot Deck::snapshot() const {
     DeckSnapshot s;
@@ -747,6 +755,8 @@ DeckSnapshot Deck::snapshot() const {
     s.eqMid    = eqMid_.load();
     s.eqHigh   = eqHigh_.load();
     s.filter   = filter_.load();
+    s.chorus   = chorus_.load();
+    s.phaser   = phaser_.load();
     s.scratching = scratchOn_.load();
     s.scratchDir = scratchDirNow_.load();
     return s;

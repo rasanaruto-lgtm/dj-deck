@@ -95,6 +95,8 @@ void Engine::setVolume(int deck, float v) { deckRef(deck).setVolume(v); }
 void Engine::setTempo(int deck, double tempo) { deckRef(deck).setTempo(tempo); }
 void Engine::setEq(int deck, int band, float db) { deckRef(deck).setEq(band, db); }
 void Engine::setFilter(int deck, float v) { deckRef(deck).setFilter(v); }
+void Engine::setChorus(int deck, float v) { deckRef(deck).setChorus(v); }
+void Engine::setPhaser(int deck, float v) { deckRef(deck).setPhaser(v); }
 
 void Engine::sync(int deckTo, int deckFrom) {
     if (deckTo == deckFrom) return;
