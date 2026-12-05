@@ -154,9 +154,12 @@ private:
     unsigned int browserNextRepeatMs_ = 0;
     int browserRepeatCount_ = 0;
 
-    // SELECT is a modifier: SELECT+START browser, SELECT+shoulders scrub.
+    // SELECT modifier: tap SELECT+START = browser, hold ~1.2 s = quit.
     bool padGuideQuit_ = false;
     bool backHeld_ = false, backQuit_ = false;
+    bool startBtnHeld_ = false;             // physical START held
+    bool comboActive_ = false, comboQuit_ = false;
+    unsigned int comboMs_ = 0;               // SELECT+START hold -> quit
     unsigned int backDownMs_ = 0;
 
     // Background track loaders (decode off the UI thread so the browser stays live).

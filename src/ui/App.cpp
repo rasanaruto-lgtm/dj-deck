@@ -639,21 +639,50 @@ void App::onPadButton(int button, bool down) {
                 else toggleMute(1);
             }
             break;
-        case SDL_CONTROLLER_BUTTON_BACK:   // SELECT: modifier; SELECT+START browser
+        case SDL_CONTROLLER_BUTTON_BACK:   // SELECT: modifier; SELECT+START tap/hold
             if (down) {
                 backHeld_ = true;
-                if (startAltHeld_) { toggleBrowser(); startAltHeld_ = false; }
+                if (startBtnHeld_) {
+                    startAltHeld_ = false;
+                    padL1_ = padL2_ = padR1_ = padR2_ = false;
+                    if (!comboActive_) {
+                        comboActive_ = true;
+                        comboQuit_ = false;
+                        comboMs_ = SDL_GetTicks();
+                    }
+                }
             } else {
                 backHeld_ = false;
+                if (comboActive_) {
+                    if (!comboQuit_) toggleBrowser();
+                    comboActive_ = false;
+                    comboQuit_ = false;
+                }
             }
             break;
-        case SDL_CONTROLLER_BUTTON_START:  // START: alt mode; SELECT+START browser
+        case SDL_CONTROLLER_BUTTON_START:  // START: alt mode; SELECT+START tap/hold
             if (down) {
-                if (backHeld_) { toggleBrowser(); startAltHeld_ = false; }
-                else startAltHeld_ = true;
-                if (startAltHeld_) padL1_ = padL2_ = padR1_ = padR2_ = false;
+                startBtnHeld_ = true;
+                if (backHeld_) {
+                    startAltHeld_ = false;
+                    padL1_ = padL2_ = padR1_ = padR2_ = false;
+                    if (!comboActive_) {
+                        comboActive_ = true;
+                        comboQuit_ = false;
+                        comboMs_ = SDL_GetTicks();
+                    }
+                } else {
+                    startAltHeld_ = true;
+                    padL1_ = padL2_ = padR1_ = padR2_ = false;
+                }
             } else {
+                startBtnHeld_ = false;
                 startAltHeld_ = false;
+                if (comboActive_) {
+                    if (!comboQuit_) toggleBrowser();
+                    comboActive_ = false;
+                    comboQuit_ = false;
+                }
             }
             break;
         case SDL_CONTROLLER_BUTTON_GUIDE:  // MENU = quit
@@ -978,7 +1007,11 @@ void App::updatePadExit(bool& quit) {
     // MENU button quits immediately.
     if (padGuideQuit_) { padGuideQuit_ = false; quit = true; }
 
-    (void)now;
+    // Short SELECT+START is the browser toggle; holding both quits the port.
+    if (comboActive_ && !comboQuit_ && (now - comboMs_) >= 1200u) {
+        comboQuit_ = true;
+        quit = true;
+    }
 }
 
 void App::applySticks() {

@@ -104,7 +104,7 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 | SELECT + R1/R2 | Scrub deck B forward / back |
 | D-pad Left | Mute/unmute deck A |
 | Y | Mute/unmute deck B |
-| SELECT + START | Open / close the track browser (either order) |
+| SELECT + START | Tap: open / close the track browser; hold ~1.2 s: quit |
 | START | Hold = alt mode (shoulders trim BPM) |
 | MENU | Quit |
 | Left stick | Deck A: move the grid cursor, or adjust the active block |
@@ -152,7 +152,7 @@ where the track would be — the position is never lost.
 (the plain shoulders are loops now).
 
 **Track browser:** hold **SELECT** and press **START** (either order) to open or
-close it. It opens in the last folder used (the music root initially). Folders
+close it — a quick tap. Keeping both held for ~1.2 s quits the port. It opens in the last folder used (the music root initially). Folders
 are listed first, then tracks; a **.. BACK** row at the top (also **L1**) goes up
 a folder; **R1** jumps a page. **A/B** opens the highlighted folder or loads the
 highlighted track into deck A/B.
