@@ -379,8 +379,13 @@ int App::run(const std::vector<std::string>& args) {
 
     bool quit = false;
     while (!quit) {
+        const Uint32 frameStart = SDL_GetTicks();
         handleEvents(quit);
         draw();
+        // Cap the UI at 60 fps. Without this the loop spins flat out when the
+        // renderer falls back to software (no vsync), starving audio/input.
+        const Uint32 elapsed = SDL_GetTicks() - frameStart;
+        if (elapsed < 16) SDL_Delay(16 - elapsed);
     }
     return 0;
 }
