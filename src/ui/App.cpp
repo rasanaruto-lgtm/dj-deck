@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,9 @@
 #include "TextRenderer.h"
 #include "Theme.h"
 #include "View.h"
+#include "analyze/BrickBpm.h"
 #include "core/Engine.h"
+#include "decode/AudioFile.h"
 #include "sinks/SdlSink.h"
 
 namespace dj {
@@ -75,6 +78,8 @@ constexpr int kBreaksBlock = 1;
 App::App() = default;
 
 App::~App() {
+    analyzeCancel_.store(true);
+    if (analyzer_.joinable()) analyzer_.join();
     for (auto& t : loader_) if (t.joinable()) t.join();
     if (pad_) SDL_GameControllerClose(pad_);
     if (sink_) sink_->close();
@@ -411,7 +416,13 @@ void App::handleEvents(bool& quit) {
 
                     // Y = mute/unmute deck B. TAB is the desktop browser key;
                     // on the device a short SELECT tap opens the browser.
-                    case SDLK_y: toggleMute(1); break;
+                    case SDLK_y:
+                        if (browserOpen_) startAnalyzeAll();
+                        else toggleMute(1);
+                        break;
+                    case SDLK_x:
+                        if (browserOpen_) toggleSortByBpm();
+                        break;
                     case SDLK_TAB: toggleBrowser(); break;
 
                     // START: hold ~5 s to quit.
@@ -606,10 +617,16 @@ void App::onPadButton(int button, bool down) {
             if (!browserOpen_ && down) toggleSync(0);
             break;
         case SDL_CONTROLLER_BUTTON_X:
-            if (down && !browserOpen_) toggleSync(1);
+            if (down) {
+                if (browserOpen_) toggleSortByBpm();
+                else toggleSync(1);
+            }
             break;
-        case SDL_CONTROLLER_BUTTON_Y:  // Y = mute/unmute deck B
-            if (down) toggleMute(1);
+        case SDL_CONTROLLER_BUTTON_Y:  // browser: analyze all; else mute deck B
+            if (down) {
+                if (browserOpen_) startAnalyzeAll();
+                else toggleMute(1);
+            }
             break;
         case SDL_CONTROLLER_BUTTON_BACK:   // SELECT: tap = browser, hold = quit
             if (down) {
@@ -751,8 +768,12 @@ void App::toggleControl(int deck) {
         const float x = stickX(deck);
         const float y = stickY(deck);
         if (std::fabs(x) > 0.15f || std::fabs(y) > 0.15f) {
-            engine_->setChorus(deck, std::clamp(std::fabs(x), 0.0f, 1.0f));
-            engine_->setPhaser(deck, std::clamp(std::fabs(y), 0.0f, 1.0f));
+            const float ux = std::clamp(x, -1.0f, 1.0f);
+            const float uy = std::clamp(y, -1.0f, 1.0f);
+            engine_->setChorus(deck, std::max(0.0f, uy));
+            engine_->setReverb(deck, std::max(0.0f, -uy));
+            engine_->setDelay(deck, std::max(0.0f, -ux));
+            engine_->setPhaser(deck, std::max(0.0f, ux));
             modLocked_[deck] = true;
             controlActive_[deck] = false;
             navLatch_[deck] = true;
@@ -969,8 +990,12 @@ void App::applySticks() {
             if (std::fabs(x) <= 0.15f && std::fabs(y) <= 0.15f) return;
             modLocked_[deck] = false;
         }
-        engine_->setChorus(deck, std::clamp(std::fabs(x), 0.0f, 1.0f));
-        engine_->setPhaser(deck, std::clamp(std::fabs(y), 0.0f, 1.0f));
+        const float ux = std::clamp(x, -1.0f, 1.0f);
+        const float uy = std::clamp(y, -1.0f, 1.0f);
+        engine_->setChorus(deck, std::max(0.0f, uy));   // up
+        engine_->setReverb(deck, std::max(0.0f, -uy));  // down
+        engine_->setDelay(deck, std::max(0.0f, -ux));   // left
+        engine_->setPhaser(deck, std::max(0.0f, ux));   // right
     };
 
     // Dub siren: continuous while the stick is held, release at centre.
@@ -1253,7 +1278,8 @@ void App::refreshBrowser() {
         if (isAudio(it->path().extension().string()))
             browserTracks_.push_back(it->path().string());
     }
-    std::sort(browserTracks_.begin(), browserTracks_.end());
+    loadBpmCache();
+    sortBrowser();
     if (browserIndex_ >= static_cast<int>(browserTracks_.size())) browserIndex_ = 0;
     std::fprintf(stderr, "browser: %d tracks from %s\n",
                  static_cast<int>(browserTracks_.size()), musicDir_.c_str());
@@ -1295,6 +1321,142 @@ void App::loadSelectedTrack(int deck) {
     });
 }
 
+std::string App::bpmCachePath() const {
+    std::string dir = musicDir_;
+    if (!dir.empty() && dir.back() != '/') dir += '/';
+    return dir + ".bpm_cache.tsv";
+}
+
+void App::loadBpmCache() {
+    std::ifstream f(bpmCachePath());
+    if (!f) return;
+    std::string line;
+    std::lock_guard<std::mutex> lock(bpmMutex_);
+    while (std::getline(f, line)) {
+        const size_t tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        try {
+            const double bpm = std::stod(line.substr(0, tab));
+            if (bpm > 0.0 && tab + 1 < line.size())
+                bpmCache_[line.substr(tab + 1)] = bpm;
+        } catch (...) {
+        }
+    }
+}
+
+void App::saveBpmCache() {
+    std::error_code ec;
+    std::filesystem::create_directories(musicDir_, ec);
+    std::ofstream f(bpmCachePath(), std::ios::trunc);
+    if (!f) return;
+    std::lock_guard<std::mutex> lock(bpmMutex_);
+    for (const auto& kv : bpmCache_)
+        f << kv.second << '\t' << kv.first << '\n';
+}
+
+double App::bpmFor(const std::string& path) const {
+    std::lock_guard<std::mutex> lock(bpmMutex_);
+    const auto it = bpmCache_.find(path);
+    return it == bpmCache_.end() ? 0.0 : it->second;
+}
+
+void App::sortBrowser() {
+    if (browserTracks_.empty()) { browserIndex_ = 0; return; }
+    std::string sel;
+    if (browserIndex_ >= 0 && browserIndex_ < static_cast<int>(browserTracks_.size()))
+        sel = browserTracks_[browserIndex_];
+
+    if (browserSortBpm_) {
+        std::unordered_map<std::string, double> cache;
+        {
+            std::lock_guard<std::mutex> lock(bpmMutex_);
+            cache = bpmCache_;
+        }
+        auto bpmOf = [&](const std::string& p) {
+            const auto it = cache.find(p);
+            return it == cache.end() ? 0.0 : it->second;
+        };
+        std::stable_sort(browserTracks_.begin(), browserTracks_.end(),
+                         [&](const std::string& a, const std::string& b) {
+                             const double ba = bpmOf(a), bb = bpmOf(b);
+                             if (ba <= 0.0 && bb <= 0.0) return a < b;
+                             if (ba <= 0.0) return false; // unknowns last
+                             if (bb <= 0.0) return true;
+                             if (ba != bb) return ba < bb;
+                             return a < b;
+                         });
+    } else {
+        std::sort(browserTracks_.begin(), browserTracks_.end());
+    }
+
+    if (!sel.empty()) {
+        for (int i = 0; i < static_cast<int>(browserTracks_.size()); ++i) {
+            if (browserTracks_[i] == sel) { browserIndex_ = i; return; }
+        }
+    }
+    browserIndex_ = std::clamp(browserIndex_, 0,
+                               static_cast<int>(browserTracks_.size()) - 1);
+}
+
+void App::toggleSortByBpm() {
+    browserSortBpm_ = !browserSortBpm_;
+    sortBrowser();
+}
+
+void App::startAnalyzeAll() {
+    if (analyzeRunning_.load()) {
+        analyzeCancel_.store(true);
+        return;
+    }
+    if (analyzer_.joinable()) analyzer_.join();
+
+    std::vector<std::string> todo;
+    {
+        std::lock_guard<std::mutex> lock(bpmMutex_);
+        for (const auto& p : browserTracks_) {
+            if (bpmCache_.find(p) == bpmCache_.end()) todo.push_back(p);
+        }
+    }
+    if (todo.empty()) {
+        std::fprintf(stderr, "browser: all tracks already have BPM\n");
+        return;
+    }
+
+    analyzeCancel_.store(false);
+    analyzeRunning_.store(true);
+    analyzeDone_.store(0);
+    analyzeTotal_.store(static_cast<int>(todo.size()));
+    bpmDirty_.store(true);
+    std::fprintf(stderr, "browser: analyzing %zu tracks\n", todo.size());
+
+    analyzer_ = std::thread([this, todo]() {
+#ifndef _WIN32
+        setpriority(PRIO_PROCESS, 0, 10);
+#endif
+        int done = 0;
+        for (const auto& path : todo) {
+            if (analyzeCancel_.load()) break;
+            std::vector<float> pcm;
+            long long frames = 0;
+            std::string err;
+            if (AudioFile::load(path, 48000, pcm, frames, err) && frames > 0) {
+                const Analysis a = detectBrickBpm(pcm, frames, 48000);
+                if (a.bpm > 0.0) {
+                    std::lock_guard<std::mutex> lock(bpmMutex_);
+                    bpmCache_[path] = a.bpm;
+                }
+            }
+            ++done;
+            analyzeDone_.store(done);
+            bpmDirty_.store(true);
+        }
+        saveBpmCache();
+        analyzeRunning_.store(false);
+        bpmDirty_.store(true);
+        std::fprintf(stderr, "browser: analysis done (%d)\n", done);
+    });
+}
+
 void App::drawBrowser() {
     const int W = theme::W, H = theme::H;
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
@@ -1307,8 +1469,22 @@ void App::drawBrowser() {
     const SDL_Color selBg{40, 150, 90, 255};
     const SDL_Color selFg{0, 0, 0, 255};
 
+    if (bpmDirty_.exchange(false)) sortBrowser();
+
     text_->text("SELECT TRACK", 12, 6, white);
-    text_->tiny("UP/DOWN SCROLL (HOLD=FASTER)   A=DECK A   B=DECK B   SELECT=CLOSE", 12, 28, dim);
+    if (analyzeRunning_.load()) {
+        char st[96];
+        std::snprintf(st, sizeof st, "ANALYZING %d/%d   Y=%s",
+                      analyzeDone_.load(), analyzeTotal_.load(),
+                      analyzeCancel_.load() ? "CANCELLING" : "CANCEL");
+        text_->tiny(st, 12, 28, white);
+    } else {
+        const std::string hint =
+            std::string("UP/DOWN SCROLL  A/B LOAD  X=SORT ") +
+            (browserSortBpm_ ? "BPM" : "NAME") +
+            "  Y=ANALYZE ALL  SELECT=CLOSE";
+        text_->tiny(hint, 12, 28, dim);
+    }
 
     const int top = 52, rowH = 19;
     const int rows = (H - top - 8) / rowH;
@@ -1330,6 +1506,11 @@ void App::drawBrowser() {
             name = name.substr(musicDir_.size());
         while (!name.empty() && (name.front() == '/' || name.front() == '\\'))
             name.erase(name.begin());
+        char bpmPrefix[16];
+        const double bpm = bpmFor(browserTracks_[idx]);
+        if (bpm > 0.0) std::snprintf(bpmPrefix, sizeof bpmPrefix, "%3.0f  ", bpm);
+        else std::snprintf(bpmPrefix, sizeof bpmPrefix, " --   ");
+        name = std::string(bpmPrefix) + name;
         while (!name.empty() && text_->tinyW(name) > W - 24) name.pop_back();
 
         if (idx == browserIndex_) {

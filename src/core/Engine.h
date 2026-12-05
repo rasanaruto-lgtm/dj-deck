@@ -43,6 +43,8 @@ public:
     void setFilter(int deck, float v) override;
     void setChorus(int deck, float v) override;
     void setPhaser(int deck, float v) override;
+    void setReverb(int deck, float v) override;
+    void setDelay(int deck, float v) override;
     float filter(int deck) const override { return deckRef(deck).filter(); }
     void sync(int deckTo, int deckFrom) override;
     void setSynced(int deck, bool on) override;

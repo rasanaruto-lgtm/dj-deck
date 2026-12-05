@@ -97,6 +97,8 @@ void Engine::setEq(int deck, int band, float db) { deckRef(deck).setEq(band, db)
 void Engine::setFilter(int deck, float v) { deckRef(deck).setFilter(v); }
 void Engine::setChorus(int deck, float v) { deckRef(deck).setChorus(v); }
 void Engine::setPhaser(int deck, float v) { deckRef(deck).setPhaser(v); }
+void Engine::setReverb(int deck, float v) { deckRef(deck).setReverb(v); }
+void Engine::setDelay(int deck, float v) { deckRef(deck).setDelay(v); }
 
 void Engine::sync(int deckTo, int deckFrom) {
     if (deckTo == deckFrom) return;

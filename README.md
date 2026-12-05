@@ -13,9 +13,9 @@ packaged, armhf is untested (see [Building](#building)).
 
 - Two independent decks, each decoding through the `ffmpeg` CLI
   (wav/mp3/flac/ogg/opus/m4a/aac/aiff/wma).
-- Pitch-preserving **tempo sync** (WSOLA time-stretch) with CDJ-style **jog
-  nudge**. Unsynced playback uses a cheap direct read; the stretcher is only
-  engaged when the tempo actually changes.
+- **Tempo sync** with CDJ-style **jog nudge**. Small tempo changes (<1.2%) use
+  a smooth varispeed read (pitch shifts by at most 1.2%, which sounds cleaner
+  than WSOLA); larger changes use pitch-preserving WSOLA keylock.
 - Background **beat analysis** (BPM + beat/downbeat grid) from a bundled port of
   brick-cdj's detector with kissfft.
 - Per-deck **low/mid/high EQ**, a **bipolar low-pass/high-pass filter**, a
@@ -33,9 +33,13 @@ packaged, armhf is untested (see [Building](#building)).
   that started playing. BPM comes from the filename or parent folder; WAVs are
   decoded natively and one is pre-decoded in the background, so pressing R3 is
   instant. Playback is varispeed (pitch follows, like pitching a break).
-- **Chorus / phaser** (bottom-middle pad, both decks): X axis = chorus amount,
-  Y axis = phaser amount; absolute like the filter, with the same **L3/R3**
-  latch.
+- **Chorus / reverb / delay / phaser** (bottom-middle pad, both decks): one
+  effect per stick direction, combinable by holding a diagonal; absolute like
+  the filter, with the same **L3/R3** latch. Dub delay and a Freeverb-style
+  reverb give the pad character.
+- **Browser BPM tools**: press **X** to sort by name/BPM and **Y** to analyze
+  the BPM of every track in the background; results are cached and shown in the
+  list, with progress and cancel.
 - **CUE** audition, **PLAY**, **SYNC** with octave folding (e.g. 70 -> 140 to
   match the other deck), and a recursive **track browser**.
 - Zero-latency **three-band master limiter** with a level meter that turns red
@@ -103,9 +107,10 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 
 Each deck is a 3x3 grid: left column HIGH / MID / LOW, centre FILTER, right
 column the volume fader (spanning two rows), plus a **SCRATCH** pad in the
-bottom-right cell, and the bottom-middle block is the **CHORUS/PHASER** pad on
-both decks. Deck A also has a **DUB** pad in the block to the right of HIGH;
-deck B's block to the right of HIGH is the **BREAKS** pad.
+bottom-right cell, and the bottom-middle block is the **FX** pad on both decks
+(chorus / reverb / delay / phaser). Deck A also has a **DUB** pad in the block
+to the right of HIGH; deck B's block to the right of HIGH is the **BREAKS**
+pad.
 
 In **cursor mode** the current block has a thick black outline and the stick
 moves the highlight. Press **L3/R3** to enter **control mode** for that block:
@@ -117,11 +122,18 @@ to return to cursor mode.
 click **L3/R3** to latch the filter and leave control mode; a small padlock
 shows on the block. Move the stick on that block again to take control back.
 
-**Chorus / phaser (bottom-middle block, both decks):** absolute stick control:
-horizontal = chorus amount, vertical = phaser amount (centre = dry). While
-holding a side, click **L3/R3** to latch both and leave control mode; the pad
-shows two bars and a padlock. Move the stick on that block again to take control
-back.
+**FX pad (bottom-middle block, both decks):** one effect per direction —
+**up = chorus**, **down = reverb**, **left = delay**, **right = phaser**.
+Deflection sets the amount (centre = dry); a diagonal combines two effects.
+While holding a direction, click **L3/R3** to latch the current combination and
+leave control mode; the pad shows CHO/PHS/DLY/REV bars and a padlock. Move the
+stick on that block again to take control back.
+
+**Track browser:** tap **SELECT**. **X** toggles the sort between name and BPM;
+rows show the cached BPM. **Y** analyzes the BPM of every track that does not
+have one yet, in the background (the header shows progress; press **Y** again
+to cancel). Results are cached in `assets/music/.bpm_cache.tsv`; delete that
+file to force a full re-analysis.
 
 **Scratch pad (bottom-right block):** move the cursor onto **SCR** and press
 **L3/R3** to arm it, then flick the stick once per scratch:
@@ -236,7 +248,7 @@ src/
     DubSiren.cpp/.h        saw+sub siren, sine LFO, low-pass, tape echo, reverb
     TimeStretcher.cpp/.h   streaming WSOLA 20 ms/40 ms (pitch-preserving tempo)
     Equalizer.h            per-deck low/mid/high + bipolar LP/HP filter
-    ModFx.h                per-deck chorus + 4-stage phaser
+    ModFx.h                per-deck chorus / reverb / delay / phaser
     MasterLimiter.h        zero-latency 3-band + final peak limiter
     BeatGrid.h             beat/downbeat grid + BPM
     IAudioEngine.h         UI-facing interface + DeckSnapshot
@@ -265,8 +277,9 @@ BPM/beat analysis (`BrickBpm`) -> playback:
 
 - unsynced (tempo ~ 1.0) uses a direct read at the effective rate (1x or a small
   nudge bend), cheap and click-free;
-- synced / keylock uses the WSOLA `TimeStretcher` (20 ms hop / 40 ms grain;
-  tempo changes without pitch shift).
+- small tempo changes (<1.2%) stay on the direct read (gentle varispeed, at
+  most 1.2% pitch); larger changes use the WSOLA `TimeStretcher` (20 ms hop /
+  40 ms grain) for pitch-preserving keylock.
 
 Then per-deck EQ + gain, then `Engine` mixes both decks (equal-power
 crossfader, master gain), applies the three-band limiter, and hands the buffer
@@ -315,6 +328,10 @@ aligned with jog nudge.
 - The dub siren is on deck A only for now; deck B's matching block is free.
 - The breaks pad is varispeed (pitch follows the tempo); keylocked breaks are a
   possible follow-up. Non-WAV breaks fall back to ffmpeg in the background.
+- Small tempo changes are intentionally varispeed (≤1.2% pitch) for a smoother
+  sound; larger changes keylock with WSOLA.
+- The browser analyze-all decodes at 48 kHz and can take a while for a large
+  library; it runs in the background and can be cancelled.
 - Jungle breaks are not included in the repo/release; drop them in
   `assets/breaks` with the BPM in the filename.
 - Some UI layout below the watch bar is still being iterated on the device.

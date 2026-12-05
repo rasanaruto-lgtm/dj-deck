@@ -528,7 +528,7 @@ void Deck::process(float* out, int frames) {
         float* dst = out + written * 2;
         // Direct path (not synced): straight read at `rate` (1x, or nudge
         // varispeed), no WSOLA. Keeps two decks cheap and scrubbing click-free.
-        const bool useStretch = std::fabs(rateSmooth_ - 1.0) >= 0.0005;
+        const bool useStretch = std::fabs(rateSmooth_ - 1.0) >= 0.012;
         if (!useStretch) {
             stretching_ = false;
             const double pos = position_.load(std::memory_order_relaxed);
@@ -588,7 +588,7 @@ void Deck::process(float* out, int frames) {
 
     if (std::fabs(targetGain - smoothGain_) < 1.0e-4f) smoothGain_ = targetGain;
     float g = smoothGain_;
-    mod_.setAmounts(chorus_.load(), phaser_.load());
+    mod_.setAmounts(chorus_.load(), phaser_.load(), reverb_.load(), delay_.load());
     const bool modActive = mod_.active();
     if (!eqActive && !modActive && targetGain == 1.0f && smoothGain_ == 1.0f) {
         // Unity gain, flat EQ and dry FX: the render is already the final signal.
@@ -730,6 +730,8 @@ void Deck::setEq(int band, float db) {
 void Deck::setFilter(float v) { filter_.store(std::clamp(v, -1.0f, 1.0f)); }
 void Deck::setChorus(float v) { chorus_.store(std::clamp(v, 0.0f, 1.0f)); }
 void Deck::setPhaser(float v) { phaser_.store(std::clamp(v, 0.0f, 1.0f)); }
+void Deck::setReverb(float v) { reverb_.store(std::clamp(v, 0.0f, 1.0f)); }
+void Deck::setDelay(float v) { delay_.store(std::clamp(v, 0.0f, 1.0f)); }
 
 DeckSnapshot Deck::snapshot() const {
     DeckSnapshot s;
@@ -757,6 +759,8 @@ DeckSnapshot Deck::snapshot() const {
     s.filter   = filter_.load();
     s.chorus   = chorus_.load();
     s.phaser   = phaser_.load();
+    s.reverb   = reverb_.load();
+    s.delay    = delay_.load();
     s.scratching = scratchOn_.load();
     s.scratchDir = scratchDirNow_.load();
     return s;

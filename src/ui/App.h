@@ -1,8 +1,11 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "Layout.h"
@@ -57,6 +60,13 @@ private:
     void toggleBrowser();
     void loadSelectedTrack(int deck);
     void drawBrowser();
+    void toggleSortByBpm();
+    void startAnalyzeAll();
+    void sortBrowser();
+    void loadBpmCache();
+    void saveBpmCache();
+    double bpmFor(const std::string& path) const;
+    std::string bpmCachePath() const;
 
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
@@ -83,6 +93,17 @@ private:
     std::vector<std::string> browserTracks_;
     int browserIndex_ = 0;
     bool browserOpen_ = false;
+    bool browserSortBpm_ = false;
+
+    // Browser BPM cache (path -> detected BPM) and the analyze-all worker.
+    std::unordered_map<std::string, double> bpmCache_;
+    mutable std::mutex bpmMutex_;
+    std::thread analyzer_;
+    std::atomic<bool> analyzeRunning_{false};
+    std::atomic<bool> analyzeCancel_{false};
+    std::atomic<int> analyzeDone_{0};
+    std::atomic<int> analyzeTotal_{0};
+    std::atomic<bool> bpmDirty_{false};
 
     // Hold START (mapped to 's') for 5 s to quit; a short tap still toggles sync.
     bool startHeld_ = false;

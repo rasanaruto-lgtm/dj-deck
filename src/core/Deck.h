@@ -46,6 +46,8 @@ public:
     void setFilter(float v);
     void setChorus(float v);
     void setPhaser(float v);
+    void setReverb(float v);
+    void setDelay(float v);
     void setBpm(double b) { bpm_.store(b); }
     // Jog nudge: -1 back / 0 release / +1 forward.
     void setNudge(int dir) { nudgeDir_.store(dir < 0 ? -1 : (dir > 0 ? 1 : 0)); }
@@ -73,6 +75,8 @@ public:
     float  filter() const { return filter_.load(); }
     float  chorus() const { return chorus_.load(); }
     float  phaser() const { return phaser_.load(); }
+    float  reverb() const { return reverb_.load(); }
+    float  delay() const { return delay_.load(); }
     double sampleRate() const { return sr_; }
     bool   scratching() const { return scratchOn_.load(); }
     int    scratchDir() const { return scratchDirNow_.load(); }
@@ -125,6 +129,8 @@ private:
     std::atomic<float>  filter_{0.0f};
     std::atomic<float>  chorus_{0.0f};
     std::atomic<float>  phaser_{0.0f};
+    std::atomic<float>  reverb_{0.0f};
+    std::atomic<float>  delay_{0.0f};
     std::atomic<double> bpm_{120.0};
     std::atomic<int>    nudgeDir_{0};
 
