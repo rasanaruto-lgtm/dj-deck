@@ -40,6 +40,9 @@ struct DeckSnapshot {
     bool   loopActive = false;
     double loopStart = 0.0;  // source seconds
     double loopEnd = 0.0;
+    bool   slipActive = false; // slip roll: audio loops, live playhead keeps moving
+    double slipStart = 0.0;
+    double slipEnd = 0.0;
 
     bool filterLocked = false; // UI latch on the filter block
 
@@ -72,6 +75,8 @@ public:
     virtual void seek(int deck, double norm) = 0;
     virtual void setLoop(int deck, double startSec, double endSec) = 0;
     virtual void clearLoop(int deck) = 0;
+    virtual void setSlip(int deck, double startSec, double lenSec) = 0;
+    virtual void clearSlip(int deck) = 0;
     // CDJ-style cue: paused -> arm cue at playhead; playing -> jump to cue, pause.
     virtual void cue(int deck) = 0;
     // Cue audition: press while paused-at-cue plays; release stops and snaps back.

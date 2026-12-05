@@ -242,8 +242,14 @@ double Deck::renderDirect(const std::vector<float>& samples, long long fc,
             ended = true;
             break;
         }
-        const long long i0 = static_cast<long long>(pos);
-        const double frac = pos - static_cast<double>(i0);
+        double rp = pos;
+        if (slipOn_ && slipLenF_ > 1.0) {
+            double rel = pos - slipStartF_;
+            if (rel < 0.0) rel = 0.0;
+            rp = slipStartF_ + std::fmod(rel, slipLenF_);
+        }
+        const long long i0 = static_cast<long long>(rp);
+        const double frac = rp - static_cast<double>(i0);
         out[i * 2] = static_cast<float>(
             samples[i0 * 2] * (1.0 - frac) + samples[(i0 + 1) * 2] * frac);
         out[i * 2 + 1] = static_cast<float>(
@@ -459,6 +465,8 @@ void Deck::process(float* out, int frames) {
         stretching_ = false;
         loopActive_.store(false, std::memory_order_relaxed);
         loopOn_ = false;
+        slipActive_.store(false, std::memory_order_relaxed);
+        slipOn_ = false;
         scrubHold_ = 0.0;
         // A seek (or new track) cancels any running scratch gesture.
         scratchRun_ = false;
@@ -530,6 +538,15 @@ void Deck::process(float* out, int frames) {
     }
     if (loopOn_) stretching_ = false;
 
+    slipOn_ = slipActive_.load(std::memory_order_relaxed);
+    slipStartF_ = slipStartSec_.load(std::memory_order_relaxed) * sr_;
+    slipLenF_ = slipLenSec_.load(std::memory_order_relaxed) * sr_;
+    if (slipOn_ && !(slipStartF_ >= 0.0 && slipLenF_ > 2.0 &&
+                     slipStartF_ + slipLenF_ <= static_cast<double>(fc))) {
+        slipOn_ = false;
+    }
+    if (slipOn_) stretching_ = false;
+
     // Glide to the target tempo (~300 ms) so engaging sync while playing is a
     // smooth speed change rather than an instantaneous step.
     const double targetRate = tempo_.load(std::memory_order_relaxed);
@@ -580,12 +597,12 @@ void Deck::process(float* out, int frames) {
         // Direct path (not synced): straight read at `rate` (1x, or nudge
         // varispeed), no WSOLA. Keeps two decks cheap and scrubbing click-free.
         const bool useStretch =
-            !loopOn_ && std::fabs(rateSmooth_ - 1.0) >= 0.012;
+            !loopOn_ && !slipOn_ && std::fabs(rateSmooth_ - 1.0) >= 0.012;
         if (!useStretch) {
             stretching_ = false;
             const double pos = position_.load(std::memory_order_relaxed);
             const double end =
-                (!loopOn_ && rate == 1.0 && pos == std::floor(pos))
+                (!loopOn_ && !slipOn_ && rate == 1.0 && pos == std::floor(pos))
                     ? renderDirectUnity(samples, fc, pos, dst, rem, ended)
                     : renderDirect(samples, fc, pos, rate, dst, rem, ended);
             position_.store(end, std::memory_order_relaxed);
@@ -727,6 +744,17 @@ void Deck::clearLoop() {
     loopActive_.store(false, std::memory_order_relaxed);
 }
 
+void Deck::setSlip(double startSec, double lenSec) {
+    if (lenSec <= 0.02) { clearSlip(); return; }
+    slipStartSec_.store(startSec, std::memory_order_relaxed);
+    slipLenSec_.store(lenSec, std::memory_order_relaxed);
+    slipActive_.store(true, std::memory_order_relaxed);
+}
+
+void Deck::clearSlip() {
+    slipActive_.store(false, std::memory_order_relaxed);
+}
+
 void Deck::cue() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!loaded_.load()) return;
@@ -829,6 +857,9 @@ DeckSnapshot Deck::snapshot() const {
     s.loopActive = loopActive_.load();
     s.loopStart = loopStartSec_.load();
     s.loopEnd = loopEndSec_.load();
+    s.slipActive = slipActive_.load();
+    s.slipStart = slipStartSec_.load();
+    s.slipEnd = slipStartSec_.load() + slipLenSec_.load();
     return s;
 }
 

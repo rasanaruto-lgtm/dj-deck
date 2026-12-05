@@ -510,6 +510,31 @@ std::vector<int> columnPeaks(const DeckSnapshot& s, Rect wave) {
     return h;
 }
 
+// Bottom-middle slip-roll pad. While L3/R3 is held the audio rolls and the
+// live playhead keeps moving; releasing catches back up to it.
+void drawSlipPad(SDL_Renderer* r, P& p, Rect box, bool cursor, bool active,
+                 bool rolling) {
+    const theme::Rgb face = active ? theme::text : theme::panel;
+    const theme::Rgb fg   = active ? theme::bg : theme::text;
+    const theme::Rgb sub  = active ? theme::bg : theme::textDim;
+
+    fillRect(r, box, face);
+    drawBorder(r, box, active ? theme::bg : theme::textDim);
+    if (cursor && !active) drawCursorBox(r, box);
+
+    const char* cap = "SLIP";
+    const int cw = p.pixelW(cap);
+    p.pixel(cap, box.x + (box.w - cw) / 2, box.y + 3, sub);
+
+    const char* m = rolling ? "ROLL" : "HOLD";
+    p.pixel(m, box.x + (box.w - p.pixelW(m)) / 2, box.y + 22, fg);
+    const char* d = "L3/R3";
+    p.pixel(d, box.x + (box.w - p.pixelW(d)) / 2, box.y + 42, sub);
+    const char* n = rolling ? "1/8 1/4 1/2 1" : "STICK = LENGTH";
+    if (p.pixelW(n) <= box.w - 6)
+        p.pixel(n, box.x + (box.w - p.pixelW(n)) / 2, box.y + 58, sub);
+}
+
 void drawDeck(SDL_Renderer* r, P& p, const DeckSnapshot& s, const DeckLayout& L,
               int idx, int cursorBlock, bool active, bool muted) {
     drawWave(r, s, L.wave, idx == 0);
@@ -546,7 +571,8 @@ void drawDeck(SDL_Renderer* r, P& p, const DeckSnapshot& s, const DeckLayout& L,
                     active && cursorBlock == 4, s.filter, s.delay, s.reverb,
                     s.filterLocked);
     drawBlock(L.footer[0], 5, 0);   // LOW
-    drawBlock(L.footer[1], 6, -1); // free for now
+    drawSlipPad(r, p, L.footer[1], !active && cursorBlock == 6,
+                active && cursorBlock == 6, s.slipActive);
     drawScratchPad(r, p, L.footer[2],
                    !active && cursorBlock == kScratchBlockView,
                    active && cursorBlock == kScratchBlockView,

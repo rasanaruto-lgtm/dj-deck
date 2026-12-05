@@ -45,6 +45,8 @@ private:
     void applyDrag(int x, int y);
     void draw();
     void toggleMute(int deck);
+    void beginControl(int deck);
+    void endControl(int deck);
     void toggleControl(int deck);
     void startBreak();
     void togglePlayDeck(int deck);
@@ -139,6 +141,9 @@ private:
     bool navLatch_[2] = {false, false};
     bool muted_[2] = {false, false};
     bool filterLocked_[2] = {false, false};
+    unsigned int lastTapUpMs_[2] = {0, 0}; // FILTER double-tap = latch
+    double slipStart_[2] = {0.0, 0.0};
+    double slipBeats_[2] = {0.0, 0.0};
     int lastStartedDeck_ = -1;
     bool breakHeld_ = false;
     float preMuteVol_[2] = {1.0f, 1.0f};

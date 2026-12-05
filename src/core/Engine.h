@@ -27,6 +27,8 @@ public:
     void seek(int deck, double norm) override;
     void setLoop(int deck, double startSec, double endSec) override;
     void clearLoop(int deck) override;
+    void setSlip(int deck, double startSec, double lenSec) override;
+    void clearSlip(int deck) override;
     void cue(int deck) override;
     bool loadTrackQuiet(int deck, const std::string& path); // no error_ write (thread-safe)
     void cuePress(int deck) override;

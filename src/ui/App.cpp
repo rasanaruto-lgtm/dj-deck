@@ -67,8 +67,9 @@ constexpr int kDubBlock = 1;
 
 // Centre block: bipolar low-pass / high-pass filter with an L3/R3 latch.
 constexpr int kFilterBlock = 4;
+constexpr int kSlipBlock = 6;
 
-// Bottom-middle block: X axis = chorus amount, Y axis = phaser amount.
+// Bottom-middle block: slip roll. Hold L3/R3 and pick a length with the stick.
 
 // Deck B's block right of HIGH is the jungle break pad (hold R3).
 constexpr int kBreaksBlock = 1;
@@ -688,22 +689,48 @@ void App::onPadButton(int button, bool down) {
                 padR2_ = false;
             }
             break;
-        case SDL_CONTROLLER_BUTTON_LEFTSTICK:  // L3 = deck A cursor/control toggle
-            if (down) toggleControl(0);
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK: { // L3: hold deck A control
+            const unsigned int now = SDL_GetTicks();
+            if (down) {
+                if (!browserOpen_) {
+                    if (cursorBlock_[0] == kFilterBlock &&
+                        now - lastTapUpMs_[0] < 350) {
+                        filterLocked_[0] = !filterLocked_[0];
+                        endControl(0);
+                        lastTapUpMs_[0] = 0;
+                    } else {
+                        beginControl(0);
+                    }
+                }
+            } else {
+                endControl(0);
+                lastTapUpMs_[0] = now;
+            }
             break;
-        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: // R3: break pad / deck B toggle
+        }
+        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: { // R3: hold deck B control / breaks
+            const unsigned int now = SDL_GetTicks();
             if (down) {
                 if (!browserOpen_ && cursorBlock_[1] == kBreaksBlock &&
                     !controlActive_[1]) {
                     startBreak();
-                } else {
-                    toggleControl(1);
+                } else if (!browserOpen_) {
+                    if (cursorBlock_[1] == kFilterBlock &&
+                        now - lastTapUpMs_[1] < 350) {
+                        filterLocked_[1] = !filterLocked_[1];
+                        endControl(1);
+                        lastTapUpMs_[1] = 0;
+                    } else {
+                        beginControl(1);
+                    }
                 }
             } else {
-                breakHeld_ = false;
-                engine_->breakRelease();
+                if (breakHeld_) { breakHeld_ = false; engine_->breakRelease(); }
+                endControl(1);
+                lastTapUpMs_[1] = now;
             }
             break;
+        }
         default: break;
     }
 }
@@ -799,33 +826,23 @@ float App::stickY(int deck) const {
     return std::fabs(v) < 0.15f ? 0.0f : v;
 }
 
-void App::toggleControl(int deck) {
-    // FILTER: holding the stick left/right and clicking the stick latches the
-    // filter and leaves control mode, so it survives releasing the stick.
-    if (controlActive_[deck] && cursorBlock_[deck] == kFilterBlock) {
-        const float x = stickX(deck);
-        const float y = stickY(deck);
-        if (std::fabs(x) > 0.15f || std::fabs(y) > 0.15f) {
-            const float uy = std::clamp(y, -1.0f, 1.0f);
-            engine_->setFilter(deck, std::clamp(x, -1.0f, 1.0f));
-            engine_->setDelay(deck, std::max(0.0f, uy));
-            engine_->setReverb(deck, std::max(0.0f, -uy));
-            filterLocked_[deck] = true;
-            controlActive_[deck] = false;
-            navLatch_[deck] = true;
-            return;
-        }
-    }
-    // Leaving the dub pad must drop the gate so the siren releases.
+void App::beginControl(int deck) {
+    if (controlActive_[deck]) return;
+    controlActive_[deck] = true;
+    navLatch_[deck] = true;  // stick must centre before cursor movement
+}
+
+void App::endControl(int deck) {
     if (controlActive_[deck] && deck == 0 && cursorBlock_[deck] == kDubBlock)
         engine_->dubSirenRelease(0);
-    controlActive_[deck] = !controlActive_[deck];
-    // Require the stick to return to centre before cursor navigation resumes,
-    // so releasing control while still deflected does not jump the highlight.
+    if (cursorBlock_[deck] == kSlipBlock) engine_->clearSlip(deck);
+    controlActive_[deck] = false;
     navLatch_[deck] = true;
-    std::fprintf(stderr, "deck %c block=%d control=%d\n",
-                 deck == 0 ? 'A' : 'B', cursorBlock_[deck],
-                 controlActive_[deck] ? 1 : 0);
+}
+
+void App::toggleControl(int deck) {
+    if (controlActive_[deck]) endControl(deck);
+    else beginControl(deck);
 }
 
 void App::adjustBpm(int deck, int delta) {
@@ -1059,6 +1076,41 @@ void App::applySticks() {
         engine_->setReverb(deck, std::max(0.0f, -uy));
     };
 
+    // Slip roll: while L3/R3 is held, a stick direction picks a beat length and
+    // the audio rolls; the live playhead keeps moving underneath. Releasing the
+    // button drops back to the live position.
+    auto slipPad = [&](int deck, float x, float y) {
+        const DeckSnapshot s = engine_->deck(deck);
+        if (!s.loaded) return;
+        const float mag = std::max(std::fabs(x), std::fabs(y));
+        if (mag < 0.35f) return;  // once rolling, keep it while the button is held
+        int dir;
+        if (std::fabs(x) > std::fabs(y)) dir = x > 0.0f ? 3 : 2; // right/left
+        else dir = y > 0.0f ? 0 : 1;                             // up/down
+        const double beats = dir == 0 ? 0.125 : dir == 2 ? 0.25
+                           : dir == 1 ? 0.5   : 1.0;
+        const double bpm = s.bpm > 1.0 ? s.bpm : 120.0;
+        double start = slipStart_[deck];
+        if (!s.slipActive) {
+            start = s.position;
+            if (s.grid && !s.grid->beats.empty()) {
+                auto it = std::lower_bound(s.grid->beats.begin(),
+                                           s.grid->beats.end(), s.position);
+                if (it != s.grid->beats.begin()) --it;
+                if (it != s.grid->beats.end() && *it <= s.position) start = *it;
+            }
+        } else if (beats == slipBeats_[deck]) {
+            return;
+        }
+        double len = beats * 60.0 / bpm;
+        if (s.duration > 0.0 && start + len > s.duration)
+            start = std::max(0.0, s.duration - len);
+        slipStart_[deck] = start;
+        slipBeats_[deck] = beats;
+        engine_->setSlip(deck, start, len);
+        std::fprintf(stderr, "deck %c slip %.3f beats\n", deck ? 'B' : 'A', beats);
+    };
+
     // Dub siren: continuous while the stick is held, release at centre.
     auto dubPad = [&](int deck, float x, float y) {
         if (deck != 0) return;
@@ -1074,6 +1126,7 @@ void App::applySticks() {
         if (cursorBlock_[0] == kDubBlock) dubPad(0, lx, ly);
         else if (cursorBlock_[0] == kScratchBlock) scratchFlick(0, lx, ly);
         else if (cursorBlock_[0] == kFilterBlock) filterPad(0, lx, ly);
+        else if (cursorBlock_[0] == kSlipBlock) slipPad(0, lx, ly);
         else adjust(0, ly);
     } else {
         navigate(0, lx, ly);
@@ -1081,6 +1134,7 @@ void App::applySticks() {
     if (controlActive_[1]) {
         if (cursorBlock_[1] == kScratchBlock) scratchFlick(1, rx, ry);
         else if (cursorBlock_[1] == kFilterBlock) filterPad(1, rx, ry);
+        else if (cursorBlock_[1] == kSlipBlock) slipPad(1, rx, ry);
         else adjust(1, ry);
     } else {
         navigate(1, rx, ry);

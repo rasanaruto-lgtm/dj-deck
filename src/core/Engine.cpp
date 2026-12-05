@@ -84,6 +84,10 @@ void Engine::setLoop(int deck, double startSec, double endSec) {
     deckRef(deck).setLoop(startSec, endSec);
 }
 void Engine::clearLoop(int deck) { deckRef(deck).clearLoop(); }
+void Engine::setSlip(int deck, double startSec, double lenSec) {
+    deckRef(deck).setSlip(startSec, lenSec);
+}
+void Engine::clearSlip(int deck) { deckRef(deck).clearSlip(); }
 void Engine::cue(int deck) { deckRef(deck).cue(); }
 void Engine::cuePress(int deck) { deckRef(deck).cuePress(); }
 void Engine::cueRelease(int deck) { deckRef(deck).cueRelease(); }

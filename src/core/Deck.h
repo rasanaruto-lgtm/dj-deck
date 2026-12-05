@@ -37,6 +37,8 @@ public:
     void seekNorm(double norm);
     void setLoop(double startSec, double endSec);
     void clearLoop();
+    void setSlip(double startSec, double lenSec);
+    void clearSlip();
     void cue();
     // CDJ affordance: hold at the cue point to audition; release stops + snaps back.
     void cuePress();
@@ -141,6 +143,12 @@ private:
     bool   loopOn_ = false;
     double loopStartF_ = 0.0;
     double loopEndF_ = 0.0;
+    std::atomic<bool>   slipActive_{false};
+    std::atomic<double> slipStartSec_{0.0};
+    std::atomic<double> slipLenSec_{0.0};
+    bool   slipOn_ = false;
+    double slipStartF_ = 0.0;
+    double slipLenF_ = 0.0;
     bool   scratchRun_ = false;
     int    scratchDirRun_ = 0;
     double scratchT_ = 0.0;      // seconds elapsed in the gesture

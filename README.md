@@ -115,23 +115,25 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 Each deck is a 3x3 grid: left column HIGH / MID / LOW, centre FILTER, right
 column the volume fader (spanning two rows), plus a **SCRATCH** pad in the
 bottom-right cell. The centre **FILTER** block also holds the dub delay (up) and
-reverb (down). The bottom-middle block is free. Deck A also has a **DUB** pad in
-the block to the right of HIGH; deck B's block to the right of HIGH is the
-**BREAKS** pad.
+reverb (down). The bottom-middle block is the **SLIP** roll. Deck A also has a
+**DUB** pad in the block to the right of HIGH; deck B's block to the right of
+HIGH is the **BREAKS** pad.
 
 In **cursor mode** the current block has a thick black outline and the stick
-moves the highlight. Press **L3/R3** to enter **control mode** for that block:
-it inverts to black/bright green and the stick adjusts it. Press **L3/R3** again
-to return to cursor mode.
+moves the highlight. **Hold L3/R3** to control the highlighted block: it inverts
+to black/bright green and the stick adjusts it. Release L3/R3 to stop controlling
+it (the value stays). The fader, EQ, dub, scratch and slip work this way — the
+control is momentary. The **FILTER** block (filter + delay + reverb) can also be
+**locked**: a quick double-tap of L3/R3 lights the padlock and leaves it latched;
+hold L3/R3 and move the stick to take control back (the lock clears).
 
 **Filter / dub FX (centre block, both decks):** the stick is absolute —
 **left/right = low-pass / high-pass**, **up = tempo-synced delay** (dotted
 eighth, quarter on the right channel), **down = reverb**. Centre is dry/open; a
 diagonal combines filter with delay or reverb. While holding a direction, click
 **L3/R3** to latch the whole state and leave control mode; a padlock shows on the
-block. Move the stick on that block again to take control back. The fully closed
-low-pass and high-pass keep the track audible (a little resonance, gentler
-cutoff) instead of sounding muted.
+block. The fully closed low-pass and high-pass keep the track audible (a little
+resonance, gentler cutoff) instead of sounding muted.
 
 **Loops (BPM-synced):** tap **L1** / **R1** at the playhead to set a loop start
 (it snaps to the beat grid); tap **L2** / **R2** to close the loop. The length
@@ -139,6 +141,12 @@ snaps to the nearest musical division — **1/8, 1/4, 1/2, 1, 2, 3 or 4 beats** 
 so it always stays in time; tap the same end button again to leave the loop.
 The physical right buttons are ordered **L1 L2 R2 R1** left-to-right, so R1 is
 the outer shoulder and R2 the inner one, matching this mapping.
+
+**Slip roll (bottom-middle block, both decks):** hold **L3/R3** and push the
+stick to roll the audio **without moving the live playhead**: **up = 1/8 beat,
+left = 1/4, down = 1/2, right = 1**. It keeps rolling while the button is held
+and the playhead keeps running underneath; release L3/R3 and playback jumps to
+where the track would be — the position is never lost.
 
 **Scrub:** hold **SELECT** and use **L1/L2** for deck A or **R1/R2** for deck B
 (the plain shoulders are loops now).
@@ -162,8 +170,8 @@ when loaded on a deck (the deck still has to decode the audio for playback, but
 skips the BPM analysis). The old `assets/music/.bpm_cache.tsv` is migrated
 automatically. Delete the cache directory to force a full re-analysis.
 
-**Scratch pad (bottom-right block):** move the cursor onto **SCR** and press
-**L3/R3** to arm it, then flick the stick once per scratch:
+**Scratch pad (bottom-right block):** move the cursor onto **SCR**, hold
+**L3/R3** and flick the stick once per scratch (release after the flick):
 
 | Flick | Gesture |
 | --- | --- |
@@ -187,7 +195,7 @@ freeze. Playback is varispeed, so the pitch follows like pitching a break. It
 plays on the master bus, independent of deck B.
 
 **Dub siren (deck A, block right of HIGH):** move the cursor onto **DUB** and
-press **L3** to arm it. Hold the stick:
+hold **L3**. Hold the stick:
 
 | Hold | Effect |
 | --- | --- |
