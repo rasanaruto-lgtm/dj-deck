@@ -30,7 +30,7 @@ namespace {
 // Decode any audio file the ffmpeg CLI understands into raw interleaved stereo
 // f32 at projectRate, via a temp file.
 bool decodeFfmpeg(const std::string& path, int projectRate, std::vector<float>& out,
-                  long long& frames, std::string& error) {
+                  long long& frames, std::string& error, double maxSeconds) {
     // Pipe ffmpeg's raw f32le output straight into memory (no big temp file),
     // so the track becomes playable faster. Run the decoder at a lower priority
     // so loading a new track cannot steal cycles from the audio callback.
@@ -40,7 +40,13 @@ bool decodeFfmpeg(const std::string& path, int projectRate, std::vector<float>& 
 #endif
     cmd += "ffmpeg -v error -nostdin -i \"";
     cmd += path;
-    cmd += "\" -f f32le -acodec pcm_f32le -ac 2 -ar ";
+    cmd += "\"";
+    if (maxSeconds > 0.0) {
+        char tb[32];
+        std::snprintf(tb, sizeof tb, " -t %.3f", maxSeconds);
+        cmd += tb;
+    }
+    cmd += " -f f32le -acodec pcm_f32le -ac 2 -ar ";
     cmd += std::to_string(projectRate);
     cmd += " -";
 
@@ -70,11 +76,11 @@ bool decodeFfmpeg(const std::string& path, int projectRate, std::vector<float>& 
 
 bool AudioFile::load(const std::string& path, int projectRate,
                      std::vector<float>& interleaved, long long& frameCount,
-                     std::string& error) {
+                     std::string& error, double maxSeconds) {
     std::vector<float> out;
     long long frames = 0;
     std::string err;
-    if (!decodeFfmpeg(path, projectRate, out, frames, err)) {
+    if (!decodeFfmpeg(path, projectRate, out, frames, err, maxSeconds)) {
         error = err.empty() ? "decode failed" : err;
         return false;
     }

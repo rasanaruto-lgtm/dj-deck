@@ -37,9 +37,10 @@ packaged, armhf is untested (see [Building](#building)).
   effect per stick direction, combinable by holding a diagonal; absolute like
   the filter, with the same **L3/R3** latch. Dub delay and a Freeverb-style
   reverb give the pad character.
-- **Browser BPM tools**: press **X** to sort by name/BPM and **Y** to analyze
-  the BPM of every track in the background; results are cached and shown in the
-  list, with progress and cancel.
+- **Folder browser**: browse the music folder tree; the top **.. BACK** row
+  (or **L1**) goes up, **A/B** opens a folder or loads a file. Files show BPM on
+  the left; **X** sorts name/BPM, **Y** analyzes missing BPMs in the background
+  (22.05 kHz, 45 s segments, 3 workers) with progress and cancel.
 - **CUE** audition, **PLAY**, **SYNC** with octave folding (e.g. 70 -> 140 to
   match the other deck), and a recursive **track browser**.
 - Zero-latency **three-band master limiter** with a level meter that turns red
@@ -93,7 +94,7 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 | B | Cue deck B (hold to audition) |
 | D-pad Up | Sync deck A to deck B |
 | X | Sync deck B to deck A |
-| L1 / L2 | Scrub deck A forward / back |
+| L1 / L2 | Scrub deck A; **L1** in the browser = go up a folder |
 | R1 / R2 | Scrub deck B forward / back |
 | D-pad Left | Mute/unmute deck A |
 | Y | Mute/unmute deck B |
@@ -129,11 +130,17 @@ While holding a direction, click **L3/R3** to latch the current combination and
 leave control mode; the pad shows CHO/PHS/DLY/REV bars and a padlock. Move the
 stick on that block again to take control back.
 
-**Track browser:** tap **SELECT**. **X** toggles the sort between name and BPM;
-rows show the cached BPM. **Y** analyzes the BPM of every track that does not
-have one yet, in the background (the header shows progress; press **Y** again
-to cancel). Results are cached in `assets/music/.bpm_cache.tsv`; delete that
-file to force a full re-analysis.
+**Track browser:** tap **SELECT**. It opens in the last folder used (the music
+root initially). Folders are listed first, then tracks; a **.. BACK** row at the
+top (also **L1**) goes up a folder. **A/B** opens the highlighted folder or
+loads the highlighted track into deck A/B.
+
+Files show the BPM on the left. **X** toggles the sort between name and BPM;
+**Y** analyzes every track that does not have a BPM yet, in the background at
+22.05 kHz over the first 45 s with 3 parallel workers (the header shows
+progress; press **Y** again to cancel). Analysis is independent of playback, so
+pause the decks for the fastest scan. Results are cached in
+`assets/music/.bpm_cache.tsv`; delete that file to force a full re-analysis.
 
 **Scratch pad (bottom-right block):** move the cursor onto **SCR** and press
 **L3/R3** to arm it, then flick the stick once per scratch:
@@ -330,8 +337,9 @@ aligned with jog nudge.
   possible follow-up. Non-WAV breaks fall back to ffmpeg in the background.
 - Small tempo changes are intentionally varispeed (≤1.2% pitch) for a smoother
   sound; larger changes keylock with WSOLA.
-- The browser analyze-all decodes at 48 kHz and can take a while for a large
-  library; it runs in the background and can be cancelled.
+- The browser analyze-all runs at 22.05 kHz over 45 s segments with 3 workers;
+  a large library still takes a little while, but it is background and can be
+  cancelled. Cached BPMs make later sorting instant.
 - Jungle breaks are not included in the repo/release; drop them in
   `assets/breaks` with the BPM in the filename.
 - Some UI layout below the watch bar is still being iterated on the device.

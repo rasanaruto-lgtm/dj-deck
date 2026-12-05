@@ -455,13 +455,13 @@ void App::handleEvents(bool& quit) {
 
                     // A button (key 'w'): browser load deck A, else play deck B.
                     case SDLK_w:
-                        if (browserOpen_) loadSelectedTrack(0);
+                        if (browserOpen_) activateBrowserItem(0);
                         else togglePlayDeck(1);
                         break;
 
                     // B button (key 'v'): browser load deck B, else cue deck B.
                     case SDLK_v:
-                        if (browserOpen_) loadSelectedTrack(1);
+                        if (browserOpen_) activateBrowserItem(1);
                         else if (!cueKeyHeld_[1]) {
                             cueKeyHeld_[1] = true;
                             engine_->cuePress(1);
@@ -495,7 +495,7 @@ void App::handleEvents(bool& quit) {
                         if (e.key.keysym.mod & KMOD_SHIFT) adjustBpm(0, -1);
                         else if (browserOpen_)
                             browserIndex_ = std::min<int>(
-                                static_cast<int>(browserTracks_.size()) - 1,
+                                browserItemCount() - 1,
                                 browserIndex_ + 10);
                         break;
                     case SDLK_3:
@@ -507,7 +507,7 @@ void App::handleEvents(bool& quit) {
                         if (e.key.keysym.mod & KMOD_SHIFT) adjustBpm(1, -1);
                         else if (browserOpen_)
                             browserIndex_ = std::min<int>(
-                                static_cast<int>(browserTracks_.size()) - 1,
+                                browserItemCount() - 1,
                                 browserIndex_ + 10);
                         break;
 
@@ -594,7 +594,7 @@ void App::onPadButton(int button, bool down) {
             if (down && !browserOpen_) toggleMute(0);
             break;
         case SDL_CONTROLLER_BUTTON_A:
-            if (down) { if (browserOpen_) loadSelectedTrack(0); else togglePlayDeck(1); }
+            if (down) { if (browserOpen_) activateBrowserItem(0); else togglePlayDeck(1); }
             break;
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
             if (!browserOpen_) {
@@ -606,7 +606,7 @@ void App::onPadButton(int button, bool down) {
             }
             break;
         case SDL_CONTROLLER_BUTTON_B:
-            if (browserOpen_) { if (down) loadSelectedTrack(1); }
+            if (browserOpen_) { if (down) activateBrowserItem(1); }
             else if (down) {
                 if (!cueKeyHeld_[1]) { cueKeyHeld_[1] = true; engine_->cuePress(1); }
             } else if (cueKeyHeld_[1]) {
@@ -647,16 +647,23 @@ void App::onPadButton(int button, bool down) {
         case SDL_CONTROLLER_BUTTON_GUIDE:  // MENU = quit
             if (down) padGuideQuit_ = true;
             break;
-        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  // L1 = scrub A / alt: BPM +1
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  // L1 = scrub A / browser back
             if (down && startAltHeld_) { adjustBpm(0, 1); break; }
             padL1_ = down;
-            if (browserOpen_ && down) browserIndex_ = std::max(0, browserIndex_ - 10);
+            if (browserOpen_ && down) {
+                const std::string p = browserParentPath();
+                if (!p.empty()) {
+                    browserDir_ = p;
+                    browserIndex_ = 0;
+                    refreshBrowser();
+                }
+            }
             break;
         case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // R1 = scrub B / alt: BPM +1
             if (down && startAltHeld_) { adjustBpm(1, 1); break; }
             padR1_ = down;
-            if (browserOpen_ && down) browserIndex_ = std::min<int>(
-                static_cast<int>(browserTracks_.size()) - 1, browserIndex_ + 10);
+            if (browserOpen_ && down)
+                browserIndex_ = std::min(browserItemCount() - 1, browserIndex_ + 10);
             break;
         case SDL_CONTROLLER_BUTTON_LEFTSTICK:  // L3 = deck A cursor/control toggle
             if (down) toggleControl(0);
@@ -823,9 +830,71 @@ void App::adjustBpm(int deck, int delta) {
 }
 
 void App::stepBrowser(int delta) {
-    const int n = static_cast<int>(browserTracks_.size());
+    const int n = browserItemCount();
     if (n <= 0) return;
     browserIndex_ = std::clamp(browserIndex_ + delta, 0, n - 1);
+}
+
+int App::browserItemCount() const {
+    return (browserParent_ ? 1 : 0) + static_cast<int>(browserDirs_.size()) +
+           static_cast<int>(browserTracks_.size());
+}
+
+std::string App::browserParentPath() const {
+    namespace fs = std::filesystem;
+    if (browserDir_.empty()) return {};
+    std::string root = musicDir_;
+    while (root.size() > 1 && root.back() == '/') root.pop_back();
+    const std::string parent = fs::path(browserDir_).parent_path().string();
+    if (parent.empty() || parent == browserDir_) return {};
+    const bool inside = parent == root ||
+        (parent.size() > root.size() && parent.compare(0, root.size(), root) == 0 &&
+         parent[root.size()] == '/');
+    return inside ? parent : std::string();
+}
+
+std::string App::browserPathAt(int idx) const {
+    if (idx < 0 || idx >= browserItemCount()) return {};
+    int i = idx;
+    if (browserParent_) {
+        if (i == 0) return browserParentPath();
+        --i;
+    }
+    if (i < static_cast<int>(browserDirs_.size())) return browserDirs_[i];
+    i -= static_cast<int>(browserDirs_.size());
+    if (i >= 0 && i < static_cast<int>(browserTracks_.size())) return browserTracks_[i];
+    return {};
+}
+
+bool App::browserIsFileAt(int idx) const {
+    if (idx < 0 || idx >= browserItemCount()) return false;
+    int i = idx;
+    if (browserParent_) {
+        if (i == 0) return false;
+        --i;
+    }
+    return i >= static_cast<int>(browserDirs_.size());
+}
+
+void App::activateBrowserItem(int deck) {
+    if (browserItemCount() == 0) return;
+    const int idx = browserIndex_;
+    if (browserParent_ && idx == 0) {
+        const std::string p = browserParentPath();
+        if (p.empty()) return;
+        browserDir_ = p;
+        browserIndex_ = 0;
+        refreshBrowser();
+        return;
+    }
+    const int i = idx - (browserParent_ ? 1 : 0);
+    if (i >= 0 && i < static_cast<int>(browserDirs_.size())) {
+        browserDir_ = browserDirs_[i];
+        browserIndex_ = 0;
+        refreshBrowser();
+        return;
+    }
+    loadSelectedTrack(deck);
 }
 
 void App::updateBrowserNav() {
@@ -1257,10 +1326,27 @@ void App::draw() {
 
 void App::refreshBrowser() {
     namespace fs = std::filesystem;
+
+    std::string sel;
+    if (browserIndex_ >= 0 && browserIndex_ < browserItemCount())
+        sel = browserPathAt(browserIndex_);
+
+    browserDirs_.clear();
     browserTracks_.clear();
-    if (musicDir_.empty()) return;
+    browserParent_ = false;
+    if (musicDir_.empty()) { browserIndex_ = 0; return; }
+
+    std::string root = musicDir_;
+    while (root.size() > 1 && root.back() == '/') root.pop_back();
     std::error_code ec;
-    if (!fs::exists(musicDir_, ec)) return;
+    if (!fs::is_directory(root, ec)) { browserIndex_ = 0; return; }
+
+    const bool inside = !browserDir_.empty() &&
+        (browserDir_ == root ||
+         (browserDir_.size() > root.size() &&
+          browserDir_.compare(0, root.size(), root) == 0 &&
+          browserDir_[root.size()] == '/'));
+    if (!inside || !fs::is_directory(browserDir_, ec)) browserDir_ = root;
 
     auto isAudio = [](std::string ext) {
         for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -1269,20 +1355,31 @@ void App::refreshBrowser() {
                ext == ".aif" || ext == ".wma";
     };
 
-    fs::recursive_directory_iterator it(musicDir_, fs::directory_options::skip_permission_denied, ec);
-    fs::recursive_directory_iterator end;
-    for (; it != end; it.increment(ec)) {
+    for (const auto& e : fs::directory_iterator(
+             browserDir_, fs::directory_options::skip_permission_denied, ec)) {
         if (ec) { ec.clear(); continue; }
+        const std::string fname = e.path().filename().string();
+        if (!fname.empty() && fname[0] == '.') continue;
         std::error_code fec;
-        if (!it->is_regular_file(fec) || fec) continue;
-        if (isAudio(it->path().extension().string()))
-            browserTracks_.push_back(it->path().string());
+        if (e.is_directory(fec) && !fec) {
+            browserDirs_.push_back(e.path().string());
+        } else if (e.is_regular_file(fec) && !fec) {
+            if (isAudio(e.path().extension().string()))
+                browserTracks_.push_back(e.path().string());
+        }
     }
+
+    browserParent_ = (browserDir_ != root);
     loadBpmCache();
     sortBrowser();
-    if (browserIndex_ >= static_cast<int>(browserTracks_.size())) browserIndex_ = 0;
-    std::fprintf(stderr, "browser: %d tracks from %s\n",
-                 static_cast<int>(browserTracks_.size()), musicDir_.c_str());
+    if (!sel.empty()) {
+        for (int i = 0; i < browserItemCount(); ++i) {
+            if (browserPathAt(i) == sel) { browserIndex_ = i; break; }
+        }
+    }
+    if (browserIndex_ >= browserItemCount()) browserIndex_ = 0;
+    std::fprintf(stderr, "browser: %s (%zu folders, %zu tracks)\n",
+                 browserDir_.c_str(), browserDirs_.size(), browserTracks_.size());
 }
 
 void App::toggleBrowser() {
@@ -1291,8 +1388,7 @@ void App::toggleBrowser() {
 }
 
 void App::loadSelectedTrack(int deck) {
-    if (browserTracks_.empty()) return;
-    if (browserIndex_ < 0 || browserIndex_ >= static_cast<int>(browserTracks_.size())) return;
+    if (!browserIsFileAt(browserIndex_)) return;
 
     // Don't allow loading onto a deck that is currently playing.
     if (engine_->deck(deck).playing) {
@@ -1304,7 +1400,8 @@ void App::loadSelectedTrack(int deck) {
     // UI keeps responding (browser, exit combo) while the track loads.
     if (loader_[deck].joinable()) loader_[deck].join();
 
-    const std::string path = browserTracks_[browserIndex_];
+    const std::string path = browserPathAt(browserIndex_);
+    if (path.empty()) return;
     synced_[deck] = false;
     pendingSync_[deck] = false;
     engine_->setSynced(deck, false);
@@ -1361,10 +1458,15 @@ double App::bpmFor(const std::string& path) const {
 }
 
 void App::sortBrowser() {
-    if (browserTracks_.empty()) { browserIndex_ = 0; return; }
     std::string sel;
-    if (browserIndex_ >= 0 && browserIndex_ < static_cast<int>(browserTracks_.size()))
-        sel = browserTracks_[browserIndex_];
+    if (browserIndex_ >= 0 && browserIndex_ < browserItemCount())
+        sel = browserPathAt(browserIndex_);
+
+    std::sort(browserDirs_.begin(), browserDirs_.end(),
+              [](const std::string& a, const std::string& b) {
+                  return std::filesystem::path(a).filename().string() <
+                         std::filesystem::path(b).filename().string();
+              });
 
     if (browserSortBpm_) {
         std::unordered_map<std::string, double> cache;
@@ -1379,23 +1481,30 @@ void App::sortBrowser() {
         std::stable_sort(browserTracks_.begin(), browserTracks_.end(),
                          [&](const std::string& a, const std::string& b) {
                              const double ba = bpmOf(a), bb = bpmOf(b);
-                             if (ba <= 0.0 && bb <= 0.0) return a < b;
-                             if (ba <= 0.0) return false; // unknowns last
+                             if (ba <= 0.0 && bb <= 0.0)
+                                 return std::filesystem::path(a).filename().string() <
+                                        std::filesystem::path(b).filename().string();
+                             if (ba <= 0.0) return false;
                              if (bb <= 0.0) return true;
                              if (ba != bb) return ba < bb;
-                             return a < b;
+                             return std::filesystem::path(a).filename().string() <
+                                    std::filesystem::path(b).filename().string();
                          });
     } else {
-        std::sort(browserTracks_.begin(), browserTracks_.end());
+        std::sort(browserTracks_.begin(), browserTracks_.end(),
+                  [](const std::string& a, const std::string& b) {
+                      return std::filesystem::path(a).filename().string() <
+                             std::filesystem::path(b).filename().string();
+                  });
     }
 
     if (!sel.empty()) {
-        for (int i = 0; i < static_cast<int>(browserTracks_.size()); ++i) {
-            if (browserTracks_[i] == sel) { browserIndex_ = i; return; }
+        for (int i = 0; i < browserItemCount(); ++i) {
+            if (browserPathAt(i) == sel) { browserIndex_ = i; return; }
         }
     }
-    browserIndex_ = std::clamp(browserIndex_, 0,
-                               static_cast<int>(browserTracks_.size()) - 1);
+    const int n = browserItemCount();
+    browserIndex_ = n > 0 ? std::clamp(browserIndex_, 0, n - 1) : 0;
 }
 
 void App::toggleSortByBpm() {
@@ -1410,10 +1519,27 @@ void App::startAnalyzeAll() {
     }
     if (analyzer_.joinable()) analyzer_.join();
 
+    namespace fs = std::filesystem;
+    auto isAudio = [](std::string ext) {
+        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return ext == ".wav" || ext == ".mp3" || ext == ".flac" || ext == ".ogg" ||
+               ext == ".opus" || ext == ".m4a" || ext == ".aac" || ext == ".aiff" ||
+               ext == ".aif" || ext == ".wma";
+    };
+
+    std::vector<std::string> all;
+    std::error_code ec;
+    for (const auto& e : fs::recursive_directory_iterator(
+             musicDir_, fs::directory_options::skip_permission_denied, ec)) {
+        if (ec) { ec.clear(); continue; }
+        if (!e.is_regular_file()) continue;
+        if (isAudio(e.path().extension().string())) all.push_back(e.path().string());
+    }
+
     std::vector<std::string> todo;
     {
         std::lock_guard<std::mutex> lock(bpmMutex_);
-        for (const auto& p : browserTracks_) {
+        for (const auto& p : all) {
             if (bpmCache_.find(p) == bpmCache_.end()) todo.push_back(p);
         }
     }
@@ -1427,37 +1553,49 @@ void App::startAnalyzeAll() {
     analyzeDone_.store(0);
     analyzeTotal_.store(static_cast<int>(todo.size()));
     bpmDirty_.store(true);
-    std::fprintf(stderr, "browser: analyzing %zu tracks\n", todo.size());
+    std::fprintf(stderr, "browser: analyzing %zu tracks (3 workers, 45 s each)\n",
+                 todo.size());
 
     analyzer_ = std::thread([this, todo]() {
+        std::atomic<size_t> next{0};
+        auto worker = [&]() {
 #ifndef _WIN32
-        setpriority(PRIO_PROCESS, 0, 10);
+            setpriority(PRIO_PROCESS, 0, 10);
 #endif
-        int done = 0;
-        for (const auto& path : todo) {
-            if (analyzeCancel_.load()) break;
-            std::vector<float> pcm;
-            long long frames = 0;
-            std::string err;
-            if (AudioFile::load(path, 48000, pcm, frames, err) && frames > 0) {
-                const Analysis a = detectBrickBpm(pcm, frames, 48000);
-                if (a.bpm > 0.0) {
-                    std::lock_guard<std::mutex> lock(bpmMutex_);
-                    bpmCache_[path] = a.bpm;
+            while (!analyzeCancel_.load()) {
+                const size_t i = next.fetch_add(1);
+                if (i >= todo.size()) break;
+                std::vector<float> pcm;
+                long long frames = 0;
+                std::string err;
+                // BPM only needs the first 90 s; do not decode whole tracks.
+                if (AudioFile::load(todo[i], 22050, pcm, frames, err, 45.0) &&
+                    frames > 0) {
+                    const Analysis a = detectBrickBpm(pcm, frames, 22050);
+                    if (a.bpm > 0.0) {
+                        std::lock_guard<std::mutex> lock(bpmMutex_);
+                        bpmCache_[todo[i]] = a.bpm;
+                    }
                 }
+                analyzeDone_.fetch_add(1);
+                bpmDirty_.store(true);
             }
-            ++done;
-            analyzeDone_.store(done);
-            bpmDirty_.store(true);
-        }
+        };
+        std::thread w1(worker);
+        std::thread w2(worker);
+        std::thread w3(worker);
+        w1.join();
+        w2.join();
+        w3.join();
         saveBpmCache();
         analyzeRunning_.store(false);
         bpmDirty_.store(true);
-        std::fprintf(stderr, "browser: analysis done (%d)\n", done);
+        std::fprintf(stderr, "browser: analysis done\n");
     });
 }
 
 void App::drawBrowser() {
+    namespace fs = std::filesystem;
     const int W = theme::W, H = theme::H;
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 235);
@@ -1472,6 +1610,16 @@ void App::drawBrowser() {
     if (bpmDirty_.exchange(false)) sortBrowser();
 
     text_->text("SELECT TRACK", 12, 6, white);
+
+    std::string rel;
+    if (!musicDir_.empty() && browserDir_.size() >= musicDir_.size() &&
+        browserDir_.compare(0, musicDir_.size(), musicDir_) == 0)
+        rel = browserDir_.substr(musicDir_.size());
+    if (rel.empty()) rel = "/";
+    std::string hdr = "BROWSE " + rel;
+    while (!hdr.empty() && text_->tinyW(hdr) > W - 240) hdr.erase(hdr.begin());
+    text_->tiny(hdr, 230, 6, dim);
+
     if (analyzeRunning_.load()) {
         char st[96];
         std::snprintf(st, sizeof st, "ANALYZING %d/%d   Y=%s",
@@ -1479,38 +1627,45 @@ void App::drawBrowser() {
                       analyzeCancel_.load() ? "CANCELLING" : "CANCEL");
         text_->tiny(st, 12, 28, white);
     } else {
-        const std::string hint =
-            std::string("UP/DOWN SCROLL  A/B LOAD  X=SORT ") +
+        std::string hint =
+            std::string("UP/DOWN  A/B OPEN/LOAD  L1 BACK  X=SORT ") +
             (browserSortBpm_ ? "BPM" : "NAME") +
             "  Y=ANALYZE ALL  SELECT=CLOSE";
+        while (!hint.empty() && text_->tinyW(hint) > W - 24) hint.pop_back();
         text_->tiny(hint, 12, 28, dim);
     }
 
     const int top = 52, rowH = 19;
     const int rows = (H - top - 8) / rowH;
-    const int n = static_cast<int>(browserTracks_.size());
+    const int n = browserItemCount();
     if (n == 0) {
-        text_->text("NO TRACKS IN assets/music", 12, top, dim);
+        text_->text("EMPTY FOLDER", 12, top, dim);
         return;
     }
 
-    int start = browserIndex_ - rows / 2;
-    if (start < 0) start = 0;
-    if (start > n - rows) start = std::max(0, n - rows);
+    int startRow = browserIndex_ - rows / 2;
+    if (startRow < 0) startRow = 0;
+    if (startRow > n - rows) startRow = std::max(0, n - rows);
 
-    for (int r = 0; r < rows && start + r < n; ++r) {
-        const int idx = start + r;
+    for (int r = 0; r < rows && startRow + r < n; ++r) {
+        const int idx = startRow + r;
         const int y = top + r * rowH;
-        std::string name = browserTracks_[idx];
-        if (!musicDir_.empty() && name.compare(0, musicDir_.size(), musicDir_) == 0)
-            name = name.substr(musicDir_.size());
-        while (!name.empty() && (name.front() == '/' || name.front() == '\\'))
-            name.erase(name.begin());
-        char bpmPrefix[16];
-        const double bpm = bpmFor(browserTracks_[idx]);
-        if (bpm > 0.0) std::snprintf(bpmPrefix, sizeof bpmPrefix, "%3.0f  ", bpm);
-        else std::snprintf(bpmPrefix, sizeof bpmPrefix, " --   ");
-        name = std::string(bpmPrefix) + name;
+        const std::string path = browserPathAt(idx);
+        const bool parent = browserParent_ && idx == 0;
+        const bool isFile = browserIsFileAt(idx);
+
+        std::string name;
+        if (parent) {
+            name = "..  BACK";
+        } else if (!isFile) {
+            name = fs::path(path).filename().string() + "/";
+        } else {
+            char bpmPrefix[16];
+            const double bpm = bpmFor(path);
+            if (bpm > 0.0) std::snprintf(bpmPrefix, sizeof bpmPrefix, "%3.0f  ", bpm);
+            else std::snprintf(bpmPrefix, sizeof bpmPrefix, " --   ");
+            name = std::string(bpmPrefix) + fs::path(path).filename().string();
+        }
         while (!name.empty() && text_->tinyW(name) > W - 24) name.pop_back();
 
         if (idx == browserIndex_) {

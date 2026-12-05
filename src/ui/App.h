@@ -59,6 +59,11 @@ private:
     void refreshBrowser();
     void toggleBrowser();
     void loadSelectedTrack(int deck);
+    void activateBrowserItem(int deck);
+    int browserItemCount() const;
+    std::string browserPathAt(int idx) const;
+    bool browserIsFileAt(int idx) const;
+    std::string browserParentPath() const;
     void drawBrowser();
     void toggleSortByBpm();
     void startAnalyzeAll();
@@ -90,7 +95,10 @@ private:
     bool cueKeyHeld_[2] = {false, false}; // keyboard C/V press state per deck
 
     std::string musicDir_;
-    std::vector<std::string> browserTracks_;
+    std::vector<std::string> browserTracks_;  // audio files in browserDir_
+    std::vector<std::string> browserDirs_;    // subfolders in browserDir_
+    std::string browserDir_;                  // current folder
+    bool browserParent_ = false;              // show a ".. BACK" row
     int browserIndex_ = 0;
     bool browserOpen_ = false;
     bool browserSortBpm_ = false;
