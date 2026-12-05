@@ -22,6 +22,7 @@ public:
     // UI thread: press decodes the chosen break synchronously, then swaps the
     // loop in. Release fades out.
     void press(double targetBpm);
+    void setTargetBpm(double targetBpm);
     void release();
 
     // Audio thread: add the held break into interleaved stereo `out`.

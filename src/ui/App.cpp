@@ -435,13 +435,13 @@ void App::handleEvents(bool& quit) {
 
                     // D-pad right (key 'q'): play deck A.
                     case SDLK_q:
-                        if (!browserOpen_) engine_->togglePlay(0);
+                        if (!browserOpen_) togglePlayDeck(0);
                         break;
 
                     // A button (key 'w'): browser load deck A, else play deck B.
                     case SDLK_w:
                         if (browserOpen_) loadSelectedTrack(0);
-                        else engine_->togglePlay(1);
+                        else togglePlayDeck(1);
                         break;
 
                     // B button (key 'v'): browser load deck B, else cue deck B.
@@ -573,13 +573,13 @@ void App::onPadButton(int button, bool down) {
 
     switch (button) {
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
-            if (down && !browserOpen_) engine_->togglePlay(0);
+            if (down && !browserOpen_) togglePlayDeck(0);
             break;
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
             if (down && !browserOpen_) toggleMute(0);
             break;
         case SDL_CONTROLLER_BUTTON_A:
-            if (down) { if (browserOpen_) loadSelectedTrack(0); else engine_->togglePlay(1); }
+            if (down) { if (browserOpen_) loadSelectedTrack(0); else togglePlayDeck(1); }
             break;
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
             if (!browserOpen_) {
@@ -649,6 +649,7 @@ void App::onPadButton(int button, bool down) {
                     toggleControl(1);
                 }
             } else {
+                breakHeld_ = false;
                 engine_->breakRelease();
             }
             break;
@@ -689,13 +690,38 @@ void App::toggleMute(int deck) {
                  muted_[deck] ? 1 : 0);
 }
 
+void App::togglePlayDeck(int deck) {
+    const bool was = engine_->deck(deck).playing;
+    engine_->togglePlay(deck);
+    if (!was && engine_->deck(deck).playing) lastStartedDeck_ = deck;
+}
+
+double App::breakTargetBpm(const DeckSnapshot& a, const DeckSnapshot& b) const {
+    auto eff = [](const DeckSnapshot& d) {
+        return (d.loaded && d.bpm > 0.0) ? d.bpm * d.tempo : 0.0;
+    };
+    const DeckSnapshot* order[2];
+    if (lastStartedDeck_ == 0) { order[0] = &a; order[1] = &b; }
+    else if (lastStartedDeck_ == 1) { order[0] = &b; order[1] = &a; }
+    else { order[0] = &b; order[1] = &a; } // no play yet: prefer the pad's deck
+    // 1) last-started deck if it is still playing, 2) the other playing deck,
+    // 3) the last-started deck even if stopped, 4) 170 BPM.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < 2; ++i) {
+            const DeckSnapshot& d = *order[i];
+            if (pass == 0 && !d.playing) continue;
+            const double e = eff(d);
+            if (e > 0.0) return e;
+        }
+    }
+    return 170.0;
+}
+
 void App::startBreak() {
-    const DeckSnapshot d1 = engine_->deck(1);
+    breakHeld_ = true;
     const DeckSnapshot d0 = engine_->deck(0);
-    double target = 170.0;
-    if (d1.loaded && d1.bpm > 0.0) target = d1.bpm * d1.tempo;
-    else if (d0.loaded && d0.bpm > 0.0) target = d0.bpm * d0.tempo;
-    engine_->breakPress(target);
+    const DeckSnapshot d1 = engine_->deck(1);
+    engine_->breakPress(breakTargetBpm(d0, d1));
 }
 
 float App::stickX(int deck) const {
@@ -824,6 +850,7 @@ void App::applySticks() {
         navLatch_[0] = navLatch_[1] = false;
         if (engine_) {
             engine_->dubSirenRelease(0);
+            breakHeld_ = false;
             engine_->breakRelease();
         }
         return;
@@ -1103,6 +1130,7 @@ void App::draw() {
     DeckSnapshot snapB = engine_->deck(1);
     snapA.filterLocked = filterLocked_[0];
     snapB.filterLocked = filterLocked_[1];
+    if (breakHeld_) engine_->breakSetTarget(breakTargetBpm(snapA, snapB));
     updateSync(snapA, snapB);
 
     // Diagnostics: opt-in only. The old unconditional log wrote to the SD card

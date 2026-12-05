@@ -29,8 +29,8 @@ packaged, armhf is untested (see [Building](#building)).
   Hold the stick to sweep pitch or LFO speed; hold length and flick
   strength shape it. See [Controls](#controls).
 - **Break pad** (deck B): hold **R3** on the block right of HIGH to loop a
-  random jungle break from `assets/breaks`, tempo-matched to deck B. BPM comes
-  from the filename; playback is varispeed (pitch follows, like pitching a
+  random jungle break from `assets/breaks`, tempo-matched to the last deck
+  that started playing. BPM comes from the filename; playback is varispeed (pitch follows, like pitching a
   break).
 - **CUE** audition, **PLAY**, **SYNC** with octave folding (e.g. 70 -> 140 to
   match the other deck), and a recursive **track browser**.
@@ -129,9 +129,10 @@ playing exactly in time.
 **Break pad (deck B, block right of HIGH):** select **BREAKS** and hold **R3**
 to loop a random file from `assets/breaks`; release to stop. The BPM is read
 from the filename (`170bpm_break.wav`, `break_174_bpm.mp3`, `LTJ_165`); 170 is
-the fallback. It is tempo-matched to deck B (or deck A if B is empty) by
-varispeed, so the pitch follows like pitching a break. It plays on the master
-bus.
+the fallback. It beatmatches to the **last deck that started playing** (or the
+other deck if that one is stopped, then 170), and keeps following it while held.
+Playback is varispeed, so the pitch follows like pitching a break. It plays on
+the master bus, independent of deck B.
 
 **Dub siren (deck A, block right of HIGH):** move the cursor onto **DUB** and
 press **L3** to arm it. Hold the stick:

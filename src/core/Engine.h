@@ -35,6 +35,7 @@ public:
     void dubSirenRelease(int deck) override;
     void loadBreaks(const std::string& dir) override;
     void breakPress(double targetBpm) override;
+    void breakSetTarget(double targetBpm) override;
     void breakRelease() override;
     void setVolume(int deck, float v) override;
     void setTempo(int deck, double tempo) override;

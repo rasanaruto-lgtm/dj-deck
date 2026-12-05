@@ -44,6 +44,8 @@ private:
     void toggleMute(int deck);
     void toggleControl(int deck);
     void startBreak();
+    void togglePlayDeck(int deck);
+    double breakTargetBpm(const DeckSnapshot& a, const DeckSnapshot& b) const;
     float stickX(int deck) const;
     void adjustBpm(int deck, int delta);
     void stepBrowser(int delta);
@@ -106,6 +108,8 @@ private:
     bool navLatch_[2] = {false, false};
     bool muted_[2] = {false, false};
     bool filterLocked_[2] = {false, false};
+    int lastStartedDeck_ = -1;
+    bool breakHeld_ = false;
     float preMuteVol_[2] = {1.0f, 1.0f};
     unsigned int stickLastMs_ = 0;
 

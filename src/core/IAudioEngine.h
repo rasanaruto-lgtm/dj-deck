@@ -86,6 +86,7 @@ public:
     // while held, tempo-matched to `targetBpm`.
     virtual void loadBreaks(const std::string& dir) = 0;
     virtual void breakPress(double targetBpm) = 0;
+    virtual void breakSetTarget(double targetBpm) = 0;
     virtual void breakRelease() = 0;
 
     virtual void setVolume(int deck, float v) = 0;

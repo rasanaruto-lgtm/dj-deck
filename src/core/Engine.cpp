@@ -19,6 +19,7 @@ Engine::Engine(const AudioFormat& fmt)
 
 void Engine::loadBreaks(const std::string& dir) { breaks_.loadDirectory(dir); }
 void Engine::breakPress(double targetBpm) { breaks_.press(targetBpm); }
+void Engine::breakSetTarget(double targetBpm) { breaks_.setTargetBpm(targetBpm); }
 void Engine::breakRelease() { breaks_.release(); }
 
 Deck& Engine::deckRef(int index) { return index == 0 ? a_ : b_; }

@@ -146,6 +146,12 @@ void BreakPad::press(double targetBpm) {
                  name_.c_str(), breakBpm, target, ratio);
 }
 
+void BreakPad::setTargetBpm(double targetBpm) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (bpm_ <= 0.0) return;
+    ratio_ = std::clamp(std::clamp(targetBpm, 40.0, 300.0) / bpm_, 0.5, 2.0);
+}
+
 void BreakPad::release() {
     held_.store(false);
     loading_.store(false);
