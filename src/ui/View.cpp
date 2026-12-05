@@ -403,8 +403,9 @@ void drawWave(SDL_Renderer* r, const DeckSnapshot& s, Rect wave, bool top) {
     const int span = wave.h - 4;
     const int buckets = static_cast<int>(s.peaks->size());
 
-    std::vector<float> peakPx(wave.w, 0.0f);
-    std::vector<float> rmsPx(wave.w, 0.0f);
+    static thread_local std::vector<float> peakPx, rmsPx, smooth;
+    peakPx.assign(wave.w, 0.0f);
+    rmsPx.assign(wave.w, 0.0f);
     for (int px = 0; px < wave.w; ++px) {
         const double t = s.position + (px + 0.5 - wave.w / 2.0) / pxPerSec;
         if (t < 0.0 || t > s.duration) continue;
@@ -417,7 +418,7 @@ void drawWave(SDL_Renderer* r, const DeckSnapshot& s, Rect wave, bool top) {
     }
 
     // Light horizontal smoothing so the envelope reads as a solid shape.
-    std::vector<float> smooth = peakPx;
+    smooth = peakPx;
     for (int px = 1; px + 1 < wave.w; ++px) {
         smooth[px] = 0.25f * peakPx[px - 1] + 0.5f * peakPx[px] + 0.25f * peakPx[px + 1];
     }

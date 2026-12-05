@@ -98,6 +98,7 @@ private:
 
     std::string musicDir_;
     std::vector<std::string> browserTracks_;  // audio files in browserDir_
+    std::vector<double> browserBpm_;          // cached per-row BPM
     std::vector<std::string> browserDirs_;    // subfolders in browserDir_
     std::string browserDir_;                  // current folder
     bool browserParent_ = false;              // show a ".. BACK" row

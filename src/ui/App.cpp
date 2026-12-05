@@ -1715,6 +1715,15 @@ void App::sortBrowser() {
                   });
     }
 
+    browserBpm_.assign(browserTracks_.size(), 0.0);
+    {
+        std::lock_guard<std::mutex> lock(bpmMutex_);
+        for (size_t i = 0; i < browserTracks_.size(); ++i) {
+            auto it = bpmCache_.find(browserTracks_[i]);
+            if (it != bpmCache_.end()) browserBpm_[i] = it->second;
+        }
+    }
+
     if (!sel.empty()) {
         for (int i = 0; i < browserItemCount(); ++i) {
             if (browserPathAt(i) == sel) { browserIndex_ = i; return; }
@@ -1770,7 +1779,7 @@ void App::startAnalyzeAll() {
     analyzeDone_.store(0);
     analyzeTotal_.store(static_cast<int>(todo.size()));
     bpmDirty_.store(true);
-    std::fprintf(stderr, "browser: analyzing %zu tracks (3 workers, 45 s each)\n",
+    std::fprintf(stderr, "browser: analyzing %zu tracks (2 workers, 45 s each)\n",
                  todo.size());
 
     analyzer_ = std::thread([this, todo]() {
@@ -1807,10 +1816,8 @@ void App::startAnalyzeAll() {
         };
         std::thread w1(worker);
         std::thread w2(worker);
-        std::thread w3(worker);
         w1.join();
         w2.join();
-        w3.join();
         analyzeRunning_.store(false);
         bpmDirty_.store(true);
         std::fprintf(stderr, "browser: analysis done\n");
@@ -1884,7 +1891,10 @@ void App::drawBrowser() {
             name = fs::path(path).filename().string() + "/";
         } else {
             char bpmPrefix[16];
-            const double bpm = bpmFor(path);
+            const int ti = idx - (browserParent_ ? 1 : 0) -
+                           static_cast<int>(browserDirs_.size());
+            const double bpm = (ti >= 0 && ti < static_cast<int>(browserBpm_.size()))
+                                    ? browserBpm_[ti] : 0.0;
             if (bpm > 0.0) std::snprintf(bpmPrefix, sizeof bpmPrefix, "%3.0f  ", bpm);
             else std::snprintf(bpmPrefix, sizeof bpmPrefix, " --   ");
             name = std::string(bpmPrefix) + fs::path(path).filename().string();
