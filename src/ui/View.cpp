@@ -204,53 +204,10 @@ void drawBreaksPad(SDL_Renderer* r, P& p, Rect box, bool cursor,
     p.pixel(n, box.x + (box.w - p.pixelW(n)) / 2, box.y + 44, sub);
 }
 
-// Bottom-middle block: one effect per stick direction, combinable.
-// up = chorus, down = reverb, left = delay, right = phaser.
-void drawModPad(SDL_Renderer* r, P& p, Rect box, bool cursor, bool active,
-                float chorus, float phaser, float reverb, float delay, bool locked) {
-    const theme::Rgb face  = active ? theme::text : theme::panel;
-    const theme::Rgb fg    = active ? theme::bg : theme::text;
-    const theme::Rgb sub   = active ? theme::bg : theme::textDim;
-    const theme::Rgb track = active ? theme::textDim : theme::slider;
-
-    if (active) fillRect(r, Rect{box.x - 3, box.y - 3, box.w + 6, box.h + 6}, theme::text);
-    fillRect(r, box, face);
-    drawBorder(r, box, active ? theme::bg : theme::textDim);
-    if (cursor && !active) drawCursorBox(r, box);
-
-    static const char* names[4] = {"CHO", "PHS", "DLY", "REV"};
-    const float amt[4] = {std::clamp(chorus, 0.0f, 1.0f),
-                          std::clamp(phaser, 0.0f, 1.0f),
-                          std::clamp(delay, 0.0f, 1.0f),
-                          std::clamp(reverb, 0.0f, 1.0f)};
-    const int gap = 2;
-    const int cellW = (box.w - 4 - gap) / 2;
-    const int cellH = (box.h - 4 - gap) / 2;
-    for (int i = 0; i < 4; ++i) {
-        const int cx = box.x + 2 + (i & 1) * (cellW + gap);
-        const int cy = box.y + 2 + (i >> 1) * (cellH + gap);
-        const char* nm = names[i];
-        p.pixel(nm, cx + (cellW - p.pixelW(nm)) / 2, cy + 1, sub);
-        const int by = cy + cellH - 6;
-        fillRect(r, Rect{cx + 3, by, cellW - 6, 4}, track);
-        const int fill = static_cast<int>(amt[i] * (cellW - 7));
-        if (fill > 0) fillRect(r, Rect{cx + 3, by, fill, 4}, fg);
-    }
-
-    if (locked) {
-        const int lx = box.x + box.w - 10, ly = box.y + 2;
-        fillRect(r, Rect{lx, ly + 2, 7, 6}, fg);
-        fillRect(r, Rect{lx + 1, ly, 2, 3}, fg);
-        fillRect(r, Rect{lx + 4, ly, 2, 3}, fg);
-        fillRect(r, Rect{lx + 1, ly - 1, 5, 2}, fg);
-        fillRect(r, Rect{lx + 3, ly + 4, 1, 2}, face);
-    }
-}
-
 // Filter block: stick left = low-pass, centre = open, right = high-pass.
 // The small padlock appears when the filter was latched with L3/R3.
 void drawFilterBlock(SDL_Renderer* r, P& p, Rect box, bool cursor, bool active,
-                     float filter, bool locked) {
+                     float filter, float delay, float reverb, bool locked) {
     const theme::Rgb face  = active ? theme::text : theme::panel;
     const theme::Rgb fg    = active ? theme::bg : theme::text;
     const theme::Rgb sub   = active ? theme::bg : theme::textDim;
@@ -271,6 +228,7 @@ void drawFilterBlock(SDL_Renderer* r, P& p, Rect box, bool cursor, bool active,
     const int vw = p.pixelW(val);
     p.pixel(val, box.x + (box.w - vw) / 2, box.y + 24, fg);
 
+    // Horizontal filter bar.
     const int barX = box.x + 8;
     const int barY = box.y + box.h - 13;
     const int barW = box.w - 16;
@@ -284,15 +242,30 @@ void drawFilterBlock(SDL_Renderer* r, P& p, Rect box, bool cursor, bool active,
         const int x1 = std::max(cxp, hxp);
         if (x1 > x0) fillRect(r, Rect{x0, barY, x1 - x0, barH}, fg);
     }
-    fillRect(r, Rect{cxp - 1, barY - 1, 2, barH + 2}, sub); // centre detent
+    fillRect(r, Rect{cxp - 1, barY - 1, 2, barH + 2}, sub);
+
+    // Vertical delay (up) / reverb (down) bar on the right.
+    const int vx = box.x + box.w - 12;
+    const int vy0 = box.y + 20, vy1 = box.y + box.h - 18;
+    const int vcy = (vy0 + vy1) / 2;
+    fillRect(r, Rect{vx, vy0, 5, vy1 - vy0}, track);
+    fillRect(r, Rect{vx - 1, vcy - 1, 7, 2}, sub);
+    const float d = std::clamp(delay, 0.0f, 1.0f);
+    const float rv = std::clamp(reverb, 0.0f, 1.0f);
+    const int dh = static_cast<int>(d * (vcy - vy0));
+    if (dh > 0) fillRect(r, Rect{vx, vcy - dh, 5, dh}, fg);
+    const int rh = static_cast<int>(rv * (vy1 - vcy));
+    if (rh > 0) fillRect(r, Rect{vx, vcy, 5, rh}, fg);
+    p.pixel("D", vx, vy0 - 14, sub);
+    p.pixel("R", vx, vy1 + 1, sub);
 
     if (locked) {
-        const int lx = box.x + box.w - 13, ly = box.y + 44;
-        fillRect(r, Rect{lx, ly + 3, 9, 7}, fg);      // body
-        fillRect(r, Rect{lx + 2, ly, 2, 4}, fg);      // shackle
-        fillRect(r, Rect{lx + 5, ly, 2, 4}, fg);
-        fillRect(r, Rect{lx + 2, ly - 1, 5, 2}, fg);
-        fillRect(r, Rect{lx + 4, ly + 5, 2, 3}, face); // keyhole
+        const int lx = box.x + box.w - 10, ly = box.y + 1;
+        fillRect(r, Rect{lx, ly + 3, 7, 6}, fg);
+        fillRect(r, Rect{lx + 1, ly, 2, 3}, fg);
+        fillRect(r, Rect{lx + 4, ly, 2, 3}, fg);
+        fillRect(r, Rect{lx + 1, ly - 1, 5, 2}, fg);
+        fillRect(r, Rect{lx + 3, ly + 4, 1, 2}, face);
     }
 }
 
@@ -570,11 +543,10 @@ void drawDeck(SDL_Renderer* r, P& p, const DeckSnapshot& s, const DeckLayout& L,
     }
     drawBlock(L.cell[2], 3, 1);     // MID
     drawFilterBlock(r, p, L.cell[3], !active && cursorBlock == 4,
-                    active && cursorBlock == 4, s.filter, s.filterLocked);
+                    active && cursorBlock == 4, s.filter, s.delay, s.reverb,
+                    s.filterLocked);
     drawBlock(L.footer[0], 5, 0);   // LOW
-    drawModPad(r, p, L.footer[1], !active && cursorBlock == 6,
-               active && cursorBlock == 6, s.chorus, s.phaser, s.reverb,
-               s.delay, s.modLocked);
+    drawBlock(L.footer[1], 6, -1); // free for now
     drawScratchPad(r, p, L.footer[2],
                    !active && cursorBlock == kScratchBlockView,
                    active && cursorBlock == kScratchBlockView,

@@ -20,6 +20,7 @@
 #endif
 
 #include "decode/AudioFile.h"
+#include "analyze/AnalysisCache.h"
 #include "analyze/BrickBpm.h"
 #include "IAudioEngine.h"
 
@@ -80,6 +81,28 @@ const ScratchPoint kChirpGain[] = {{0.00, 1.0}, {0.46, 1.0}, {0.49, 0.0}};
 // Flare: one punchy forward push with the backstroke chopped, then cut home.
 const ScratchPoint kFlareDisp[] = {{0.00, 0.0}, {0.30, 1.0}};
 const ScratchPoint kFlareGain[] = {{0.00, 1.0}, {0.28, 1.0}, {0.31, 0.0}};
+
+// A browser BPM scan caches the first ~45 s of beats. When a deck loads that
+// analysis, extend the uniform grid to the whole track so sync/beat display
+// keep working after the scanned section.
+void extendGridToTrack(BeatGrid& g, double bpm, double durationSec) {
+    if (g.beats.size() < 2) return;
+    const double period = bpm > 0.0 ? 60.0 / bpm
+                                    : (g.bpm > 0.0 ? 60.0 / g.bpm : 0.0);
+    if (period <= 0.05 || durationSec <= g.beats.back()) return;
+    if (bpm > 0.0) g.bpm = bpm;
+    int idx = static_cast<int>(g.beats.size());
+    const int off = g.downbeatOffset;
+    double t = g.beats.back() + period;
+    const double end = durationSec - 0.001;
+    while (t < end) {
+        g.beats.push_back(t);
+        g.downbeat.push_back(
+            (idx >= off && ((idx - off) % 4) == 0) ? 1 : 0);
+        ++idx;
+        t += period;
+    }
+}
 } // namespace
 
 Deck::Deck(double sampleRate) : sr_(sampleRate) {
@@ -111,6 +134,10 @@ bool Deck::load(const std::string& path, std::string& error) {
     AudioFile::computePeaks(data, frames, *peaks, peakBuckets, static_cast<int>(sr_));
 
     auto buf = std::make_shared<const std::vector<float>>(std::move(data));
+
+    Analysis cached;
+    const bool haveCache =
+        AnalysisCache::load(path, cached) && cached.bpm > 0.0;
 
     std::string base = path;
     const auto slash = base.find_last_of("/\\");
@@ -153,6 +180,13 @@ bool Deck::load(const std::string& path, std::string& error) {
         hasCue_.store(true);
         cuePos_.store(0.0);
         bpm_.store(120.0);
+        if (haveCache) {
+            BeatGrid g = cached.grid;
+            extendGridToTrack(g, cached.bpm, durationSec);
+            grid_ = std::make_shared<BeatGrid>(g);
+            bpm_.store(cached.bpm);
+            key_ = cached.key;
+        }
         nudgeDir_.store(0);
         cuePreview_.store(false);
         loaded_.store(true);
@@ -164,23 +198,24 @@ bool Deck::load(const std::string& path, std::string& error) {
     oldPeaks.reset();
     oldGrid.reset();
 
-    // Analyze in the background so the UI/audio stay responsive (SOTA beat
-    // tracking takes a few seconds per track).
-    analysisThread_ = std::thread([this, buf, frames, gen]() {
+    // Analyze in the background (and cache it) only when this track has not
+    // already been analyzed by the browser or an earlier deck load.
+    if (!haveCache) {
+        analysisThread_ = std::thread([this, buf, frames, gen, path]() {
 #ifdef _WIN32
-        // Low priority so background analysis never starves the audio/UI threads.
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 #else
-        // Same idea on Linux/muOS: keep beat analysis below the audio thread.
-        setpriority(PRIO_PROCESS, 0, 10);
+            setpriority(PRIO_PROCESS, 0, 10);
 #endif
-        const Analysis a = detectBrickBpm(*buf, frames, static_cast<int>(sr_));
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (gen != analysisGen_.load()) return; // superseded by a newer load
-        key_ = a.key;
-        grid_ = std::make_shared<BeatGrid>(a.grid);
-        if (a.bpm > 0.0) bpm_.store(a.bpm);
-    });
+            const Analysis a = detectBrickBpm(*buf, frames, static_cast<int>(sr_));
+            if (a.bpm > 0.0) AnalysisCache::save(path, a);
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (gen != analysisGen_.load()) return; // superseded by a newer load
+            key_ = a.key;
+            grid_ = std::make_shared<BeatGrid>(a.grid);
+            if (a.bpm > 0.0) bpm_.store(a.bpm);
+        });
+    }
 
     // Hold the old sample buffer briefly. If the audio callback already copied
     // it just before the swap, let that block finish so the big vector is freed
@@ -588,7 +623,11 @@ void Deck::process(float* out, int frames) {
 
     if (std::fabs(targetGain - smoothGain_) < 1.0e-4f) smoothGain_ = targetGain;
     float g = smoothGain_;
-    mod_.setAmounts(chorus_.load(), phaser_.load(), reverb_.load(), delay_.load());
+    {
+        const double bpm = bpm_.load(std::memory_order_relaxed);
+        if (bpm > 0.0) mod_.setTempo(bpm * rateSmooth_);
+    }
+    mod_.setAmounts(delay_.load(), reverb_.load());
     const bool modActive = mod_.active();
     if (!eqActive && !modActive && targetGain == 1.0f && smoothGain_ == 1.0f) {
         // Unity gain, flat EQ and dry FX: the render is already the final signal.
@@ -728,8 +767,6 @@ void Deck::setEq(int band, float db) {
 }
 
 void Deck::setFilter(float v) { filter_.store(std::clamp(v, -1.0f, 1.0f)); }
-void Deck::setChorus(float v) { chorus_.store(std::clamp(v, 0.0f, 1.0f)); }
-void Deck::setPhaser(float v) { phaser_.store(std::clamp(v, 0.0f, 1.0f)); }
 void Deck::setReverb(float v) { reverb_.store(std::clamp(v, 0.0f, 1.0f)); }
 void Deck::setDelay(float v) { delay_.store(std::clamp(v, 0.0f, 1.0f)); }
 
@@ -757,8 +794,6 @@ DeckSnapshot Deck::snapshot() const {
     s.eqMid    = eqMid_.load();
     s.eqHigh   = eqHigh_.load();
     s.filter   = filter_.load();
-    s.chorus   = chorus_.load();
-    s.phaser   = phaser_.load();
     s.reverb   = reverb_.load();
     s.delay    = delay_.load();
     s.scratching = scratchOn_.load();

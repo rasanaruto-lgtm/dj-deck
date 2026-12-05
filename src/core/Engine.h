@@ -41,8 +41,6 @@ public:
     void setTempo(int deck, double tempo) override;
     void setEq(int deck, int band, float db) override;
     void setFilter(int deck, float v) override;
-    void setChorus(int deck, float v) override;
-    void setPhaser(int deck, float v) override;
     void setReverb(int deck, float v) override;
     void setDelay(int deck, float v) override;
     float filter(int deck) const override { return deckRef(deck).filter(); }

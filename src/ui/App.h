@@ -69,9 +69,7 @@ private:
     void startAnalyzeAll();
     void sortBrowser();
     void loadBpmCache();
-    void saveBpmCache();
     double bpmFor(const std::string& path) const;
-    std::string bpmCachePath() const;
 
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
@@ -138,7 +136,6 @@ private:
     bool navLatch_[2] = {false, false};
     bool muted_[2] = {false, false};
     bool filterLocked_[2] = {false, false};
-    bool modLocked_[2] = {false, false};
     int lastStartedDeck_ = -1;
     bool breakHeld_ = false;
     float preMuteVol_[2] = {1.0f, 1.0f};

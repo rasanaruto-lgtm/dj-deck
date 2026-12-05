@@ -18,8 +18,8 @@ packaged, armhf is untested (see [Building](#building)).
   than WSOLA); larger changes use pitch-preserving WSOLA keylock.
 - Background **beat analysis** (BPM + beat/downbeat grid) from a bundled port of
   brick-cdj's detector with kissfft.
-- Per-deck **low/mid/high EQ**, a **bipolar low-pass/high-pass filter**, a
-  **chorus/phaser** pad, and a **bipolar volume fader**.
+- Per-deck **low/mid/high EQ**, a **bipolar low-pass/high-pass filter** with a
+  **tempo-synced delay** and **reverb**, and a **bipolar volume fader**.
 - **Scratch pad**: one grid block is a performance pad. In control mode a stick
   flick fires a short, BPM-synced scratch, with a different motion per direction.
   The gesture reads around the playhead and cuts back to it, so the track stays
@@ -33,10 +33,12 @@ packaged, armhf is untested (see [Building](#building)).
   that started playing. BPM comes from the filename or parent folder; WAVs are
   decoded natively and one is pre-decoded in the background, so pressing R3 is
   instant. Playback is varispeed (pitch follows, like pitching a break).
-- **Chorus / reverb / delay / phaser** (bottom-middle pad, both decks): one
-  effect per stick direction, combinable by holding a diagonal; absolute like
-  the filter, with the same **L3/R3** latch. Dub delay and a Freeverb-style
-  reverb give the pad character.
+- **Dub delay + reverb** live in the centre filter pad: **up = tempo-synced
+  delay** (dotted eighth), **down = reverb**; combine with the filter by holding
+  a diagonal. Both are additive sends with the same **L3/R3** latch. The
+  bottom-middle block is free.
+- **Dub siren and break pad follow the loudest deck fader** (at least unity), so
+  they stay audible and never sit quieter than the track.
 - **Folder browser**: browse the music folder tree; the top **.. BACK** row
   (or **L1**) goes up, **A/B** opens a folder or loads a file. Files show BPM on
   the left; **X** sorts name/BPM, **Y** analyzes missing BPMs in the background
@@ -108,27 +110,22 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 
 Each deck is a 3x3 grid: left column HIGH / MID / LOW, centre FILTER, right
 column the volume fader (spanning two rows), plus a **SCRATCH** pad in the
-bottom-right cell, and the bottom-middle block is the **FX** pad on both decks
-(chorus / reverb / delay / phaser). Deck A also has a **DUB** pad in the block
-to the right of HIGH; deck B's block to the right of HIGH is the **BREAKS**
-pad.
+bottom-right cell. The centre **FILTER** block also holds the dub delay (up) and
+reverb (down). The bottom-middle block is free. Deck A also has a **DUB** pad in
+the block to the right of HIGH; deck B's block to the right of HIGH is the
+**BREAKS** pad.
 
 In **cursor mode** the current block has a thick black outline and the stick
 moves the highlight. Press **L3/R3** to enter **control mode** for that block:
 it inverts to black/bright green and the stick adjusts it. Press **L3/R3** again
 to return to cursor mode.
 
-**Filter (centre block):** the stick is absolute — **left = low-pass**,
-**centre = open**, **right = high-pass**. While holding the stick to a side,
-click **L3/R3** to latch the filter and leave control mode; a small padlock
-shows on the block. Move the stick on that block again to take control back.
-
-**FX pad (bottom-middle block, both decks):** one effect per direction —
-**up = chorus**, **down = reverb**, **left = delay**, **right = phaser**.
-Deflection sets the amount (centre = dry); a diagonal combines two effects.
-While holding a direction, click **L3/R3** to latch the current combination and
-leave control mode; the pad shows CHO/PHS/DLY/REV bars and a padlock. Move the
-stick on that block again to take control back.
+**Filter / dub FX (centre block, both decks):** the stick is absolute —
+**left/right = low-pass / high-pass**, **up = tempo-synced delay** (dotted
+eighth, quarter on the right channel), **down = reverb**. Centre is dry/open; a
+diagonal combines filter with delay or reverb. While holding a direction, click
+**L3/R3** to latch the whole state and leave control mode; a padlock shows on the
+block. Move the stick on that block again to take control back.
 
 **Track browser:** tap **SELECT**. It opens in the last folder used (the music
 root initially). Folders are listed first, then tracks; a **.. BACK** row at the
@@ -139,8 +136,13 @@ Files show the BPM on the left. **X** toggles the sort between name and BPM;
 **Y** analyzes every track that does not have a BPM yet, in the background at
 22.05 kHz over the first 45 s with 3 parallel workers (the header shows
 progress; press **Y** again to cancel). Analysis is independent of playback, so
-pause the decks for the fastest scan. Results are cached in
-`assets/music/.bpm_cache.tsv`; delete that file to force a full re-analysis.
+pause the decks for the fastest scan.
+
+Each result is cached per track in `/mnt/mmc/djdeck_cache`, **outside the port
+folder**, so it survives app updates. The browser and deck loads reuse the
+cache: an already-analyzed track is never re-analyzed when loaded on a deck.
+The old `assets/music/.bpm_cache.tsv` is migrated automatically. Delete the
+cache directory to force a full re-analysis.
 
 **Scratch pad (bottom-right block):** move the cursor onto **SCR** and press
 **L3/R3** to arm it, then flick the stick once per scratch:
@@ -255,7 +257,7 @@ src/
     DubSiren.cpp/.h        saw+sub siren, sine LFO, low-pass, tape echo, reverb
     TimeStretcher.cpp/.h   streaming WSOLA 20 ms/40 ms (pitch-preserving tempo)
     Equalizer.h            per-deck low/mid/high + bipolar LP/HP filter
-    ModFx.h                per-deck chorus / reverb / delay / phaser
+    ModFx.h                per-deck tempo-synced delay + reverb
     MasterLimiter.h        zero-latency 3-band + final peak limiter
     BeatGrid.h             beat/downbeat grid + BPM
     IAudioEngine.h         UI-facing interface + DeckSnapshot
@@ -339,7 +341,9 @@ aligned with jog nudge.
   sound; larger changes keylock with WSOLA.
 - The browser analyze-all runs at 22.05 kHz over 45 s segments with 3 workers;
   a large library still takes a little while, but it is background and can be
-  cancelled. Cached BPMs make later sorting instant.
+  cancelled. The persistent per-track cache (BPM + grid) makes sorting and deck
+  loads instant afterwards.
+- Delay/reverb/filter share the centre pad; the bottom-middle block is free.
 - Jungle breaks are not included in the repo/release; drop them in
   `assets/breaks` with the BPM in the filename.
 - Some UI layout below the watch bar is still being iterated on the device.

@@ -50,6 +50,7 @@ add_executable(dj_deck
   src/core/TimeStretcher.cpp
   src/decode/AudioFile.cpp
   src/analyze/BrickBpm.cpp
+  src/analyze/AnalysisCache.cpp
   ${BPM_CPP}
   ${BPM_C}
   src/sinks/SdlSink.cpp

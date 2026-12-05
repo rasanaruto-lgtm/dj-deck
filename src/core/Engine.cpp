@@ -44,8 +44,12 @@ void Engine::renderMaster(float* out, int frames) {
         out[i * 2]     = tmpA_[i * 2]     * gA + tmpB_[i * 2]     * gB;
         out[i * 2 + 1] = tmpA_[i * 2 + 1] * gA + tmpB_[i * 2 + 1] * gB;
     }
-    dub_.process(out, frames, 1.0f);
-    breaks_.process(out, frames, 0.65f);
+    // Performance voices follow the loudest deck fader (at least unity) so
+    // they stay audible and never sit quieter than the track.
+    const float faderMax = std::max(a_.volume(), b_.volume());
+    const float fxGain = std::max(1.0f, faderMax);
+    dub_.process(out, frames, fxGain);
+    breaks_.process(out, frames, fxGain);
     for (int i = 0; i < frames; ++i) {
         out[i * 2]     *= m;
         out[i * 2 + 1] *= m;
@@ -95,8 +99,6 @@ void Engine::setVolume(int deck, float v) { deckRef(deck).setVolume(v); }
 void Engine::setTempo(int deck, double tempo) { deckRef(deck).setTempo(tempo); }
 void Engine::setEq(int deck, int band, float db) { deckRef(deck).setEq(band, db); }
 void Engine::setFilter(int deck, float v) { deckRef(deck).setFilter(v); }
-void Engine::setChorus(int deck, float v) { deckRef(deck).setChorus(v); }
-void Engine::setPhaser(int deck, float v) { deckRef(deck).setPhaser(v); }
 void Engine::setReverb(int deck, float v) { deckRef(deck).setReverb(v); }
 void Engine::setDelay(int deck, float v) { deckRef(deck).setDelay(v); }
 

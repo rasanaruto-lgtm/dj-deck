@@ -20,6 +20,7 @@
 #include "TextRenderer.h"
 #include "Theme.h"
 #include "View.h"
+#include "analyze/AnalysisCache.h"
 #include "analyze/BrickBpm.h"
 #include "core/Engine.h"
 #include "decode/AudioFile.h"
@@ -68,7 +69,6 @@ constexpr int kDubBlock = 1;
 constexpr int kFilterBlock = 4;
 
 // Bottom-middle block: X axis = chorus amount, Y axis = phaser amount.
-constexpr int kModBlock = 6;
 
 // Deck B's block right of HIGH is the jungle break pad (hold R3).
 constexpr int kBreaksBlock = 1;
@@ -769,30 +769,16 @@ float App::stickY(int deck) const {
 }
 
 void App::toggleControl(int deck) {
-    // MOD: hold the stick on the chorus/phaser pad and click to latch both
-    // axes and leave control mode.
-    if (controlActive_[deck] && cursorBlock_[deck] == kModBlock) {
-        const float x = stickX(deck);
-        const float y = stickY(deck);
-        if (std::fabs(x) > 0.15f || std::fabs(y) > 0.15f) {
-            const float ux = std::clamp(x, -1.0f, 1.0f);
-            const float uy = std::clamp(y, -1.0f, 1.0f);
-            engine_->setChorus(deck, std::max(0.0f, uy));
-            engine_->setReverb(deck, std::max(0.0f, -uy));
-            engine_->setDelay(deck, std::max(0.0f, -ux));
-            engine_->setPhaser(deck, std::max(0.0f, ux));
-            modLocked_[deck] = true;
-            controlActive_[deck] = false;
-            navLatch_[deck] = true;
-            return;
-        }
-    }
     // FILTER: holding the stick left/right and clicking the stick latches the
     // filter and leaves control mode, so it survives releasing the stick.
     if (controlActive_[deck] && cursorBlock_[deck] == kFilterBlock) {
         const float x = stickX(deck);
-        if (std::fabs(x) > 0.15f) {
+        const float y = stickY(deck);
+        if (std::fabs(x) > 0.15f || std::fabs(y) > 0.15f) {
+            const float uy = std::clamp(y, -1.0f, 1.0f);
             engine_->setFilter(deck, std::clamp(x, -1.0f, 1.0f));
+            engine_->setDelay(deck, std::max(0.0f, uy));
+            engine_->setReverb(deck, std::max(0.0f, -uy));
             filterLocked_[deck] = true;
             controlActive_[deck] = false;
             navLatch_[deck] = true;
@@ -1044,27 +1030,15 @@ void App::applySticks() {
 
     // Bipolar filter: stick left = low-pass, centre = open, right = high-pass.
     // Absolute position; L3/R3 while deflected latches it and leaves control.
-    auto filterPad = [&](int deck, float x) {
+    auto filterPad = [&](int deck, float x, float y) {
         if (filterLocked_[deck]) {
-            if (std::fabs(x) <= 0.15f) return; // stay latched until touched
-            filterLocked_[deck] = false;       // moving the stick takes control
-        }
-        engine_->setFilter(deck, std::clamp(x, -1.0f, 1.0f));
-    };
-
-    // Chorus/phaser: X axis = chorus amount, Y axis = phaser amount. Absolute;
-    // touching the stick while latched takes control back.
-    auto modPad = [&](int deck, float x, float y) {
-        if (modLocked_[deck]) {
             if (std::fabs(x) <= 0.15f && std::fabs(y) <= 0.15f) return;
-            modLocked_[deck] = false;
+            filterLocked_[deck] = false;
         }
-        const float ux = std::clamp(x, -1.0f, 1.0f);
         const float uy = std::clamp(y, -1.0f, 1.0f);
-        engine_->setChorus(deck, std::max(0.0f, uy));   // up
-        engine_->setReverb(deck, std::max(0.0f, -uy));  // down
-        engine_->setDelay(deck, std::max(0.0f, -ux));   // left
-        engine_->setPhaser(deck, std::max(0.0f, ux));   // right
+        engine_->setFilter(deck, std::clamp(x, -1.0f, 1.0f));
+        engine_->setDelay(deck, std::max(0.0f, uy));
+        engine_->setReverb(deck, std::max(0.0f, -uy));
     };
 
     // Dub siren: continuous while the stick is held, release at centre.
@@ -1081,16 +1055,14 @@ void App::applySticks() {
     if (controlActive_[0]) {
         if (cursorBlock_[0] == kDubBlock) dubPad(0, lx, ly);
         else if (cursorBlock_[0] == kScratchBlock) scratchFlick(0, lx, ly);
-        else if (cursorBlock_[0] == kFilterBlock) filterPad(0, lx);
-        else if (cursorBlock_[0] == kModBlock) modPad(0, lx, ly);
+        else if (cursorBlock_[0] == kFilterBlock) filterPad(0, lx, ly);
         else adjust(0, ly);
     } else {
         navigate(0, lx, ly);
     }
     if (controlActive_[1]) {
         if (cursorBlock_[1] == kScratchBlock) scratchFlick(1, rx, ry);
-        else if (cursorBlock_[1] == kFilterBlock) filterPad(1, rx);
-        else if (cursorBlock_[1] == kModBlock) modPad(1, rx, ry);
+        else if (cursorBlock_[1] == kFilterBlock) filterPad(1, rx, ry);
         else adjust(1, ry);
     } else {
         navigate(1, rx, ry);
@@ -1263,8 +1235,6 @@ void App::draw() {
     DeckSnapshot snapB = engine_->deck(1);
     snapA.filterLocked = filterLocked_[0];
     snapB.filterLocked = filterLocked_[1];
-    snapA.modLocked = modLocked_[0];
-    snapB.modLocked = modLocked_[1];
     if (breakHeld_) engine_->breakSetTarget(breakTargetBpm(snapA, snapB));
     updateSync(snapA, snapB);
 
@@ -1418,37 +1388,42 @@ void App::loadSelectedTrack(int deck) {
     });
 }
 
-std::string App::bpmCachePath() const {
-    std::string dir = musicDir_;
-    if (!dir.empty() && dir.back() != '/') dir += '/';
-    return dir + ".bpm_cache.tsv";
-}
-
 void App::loadBpmCache() {
-    std::ifstream f(bpmCachePath());
-    if (!f) return;
-    std::string line;
-    std::lock_guard<std::mutex> lock(bpmMutex_);
-    while (std::getline(f, line)) {
-        const size_t tab = line.find('\t');
-        if (tab == std::string::npos) continue;
-        try {
-            const double bpm = std::stod(line.substr(0, tab));
-            if (bpm > 0.0 && tab + 1 < line.size())
-                bpmCache_[line.substr(tab + 1)] = bpm;
-        } catch (...) {
+    std::unordered_map<std::string, double> idx;
+    AnalysisCache::loadBpmIndex(idx);
+
+    // One-time migration of the old (v0.1.14/15) music-folder BPM file. It has
+    // BPM only, so seed a uniform 0-based grid; the deck extends it on load.
+    if (!musicDir_.empty()) {
+        std::string legacy = musicDir_;
+        if (legacy.back() != '/') legacy += '/';
+        legacy += ".bpm_cache.tsv";
+        std::ifstream lf(legacy);
+        if (lf) {
+            std::string line;
+            while (std::getline(lf, line)) {
+                const size_t tab = line.find('\t');
+                if (tab == std::string::npos) continue;
+                double bpm = 0.0;
+                try { bpm = std::stod(line.substr(0, tab)); } catch (...) { continue; }
+                if (bpm <= 0.0 || tab + 1 >= line.size()) continue;
+                const std::string path = line.substr(tab + 1);
+                if (idx.find(path) != idx.end()) continue;
+                Analysis a;
+                a.bpm = bpm;
+                a.grid.bpm = bpm;
+                const double beat = 60.0 / bpm;
+                a.grid.beats = {0.0, beat};
+                a.grid.downbeatOffset = 0;
+                a.grid.downbeat = {1, 0};
+                AnalysisCache::save(path, a);
+                idx[path] = bpm;
+            }
         }
     }
-}
 
-void App::saveBpmCache() {
-    std::error_code ec;
-    std::filesystem::create_directories(musicDir_, ec);
-    std::ofstream f(bpmCachePath(), std::ios::trunc);
-    if (!f) return;
     std::lock_guard<std::mutex> lock(bpmMutex_);
-    for (const auto& kv : bpmCache_)
-        f << kv.second << '\t' << kv.first << '\n';
+    bpmCache_ = std::move(idx);
 }
 
 double App::bpmFor(const std::string& path) const {
@@ -1565,16 +1540,23 @@ void App::startAnalyzeAll() {
             while (!analyzeCancel_.load()) {
                 const size_t i = next.fetch_add(1);
                 if (i >= todo.size()) break;
-                std::vector<float> pcm;
-                long long frames = 0;
-                std::string err;
-                // BPM only needs the first 90 s; do not decode whole tracks.
-                if (AudioFile::load(todo[i], 22050, pcm, frames, err, 45.0) &&
-                    frames > 0) {
-                    const Analysis a = detectBrickBpm(pcm, frames, 22050);
-                    if (a.bpm > 0.0) {
-                        std::lock_guard<std::mutex> lock(bpmMutex_);
-                        bpmCache_[todo[i]] = a.bpm;
+                Analysis cached;
+                if (AnalysisCache::load(todo[i], cached)) {
+                    std::lock_guard<std::mutex> lock(bpmMutex_);
+                    bpmCache_[todo[i]] = cached.bpm;
+                } else {
+                    std::vector<float> pcm;
+                    long long frames = 0;
+                    std::string err;
+                    // BPM only needs the first 45 s; do not decode whole tracks.
+                    if (AudioFile::load(todo[i], 22050, pcm, frames, err, 45.0) &&
+                        frames > 0) {
+                        const Analysis a = detectBrickBpm(pcm, frames, 22050);
+                        if (a.bpm > 0.0) {
+                            AnalysisCache::save(todo[i], a);
+                            std::lock_guard<std::mutex> lock(bpmMutex_);
+                            bpmCache_[todo[i]] = a.bpm;
+                        }
                     }
                 }
                 analyzeDone_.fetch_add(1);
@@ -1587,7 +1569,6 @@ void App::startAnalyzeAll() {
         w1.join();
         w2.join();
         w3.join();
-        saveBpmCache();
         analyzeRunning_.store(false);
         bpmDirty_.store(true);
         std::fprintf(stderr, "browser: analysis done\n");

@@ -31,8 +31,6 @@ struct DeckSnapshot {
     float eqMid  = 0.0f; // dB
     float eqHigh = 0.0f; // dB
     float filter = 0.0f; // -1 = full low-pass, 0 = open, +1 = full high-pass
-    float chorus = 0.0f; // 0 = dry, 1 = full chorus
-    float phaser = 0.0f; // 0 = dry, 1 = full phaser
     float reverb = 0.0f; // 0 = dry, 1 = full reverb
     float delay = 0.0f;  // 0 = dry, 1 = full delay
 
@@ -40,7 +38,6 @@ struct DeckSnapshot {
     int  scratchDir = 0;     // 0 up, 1 down, 2 left, 3 right
 
     bool filterLocked = false; // UI latch on the filter block
-    bool modLocked = false;    // UI latch on the chorus/phaser block
 
     bool dubActive = false;  // dub siren sounding (deck A)
     int  dubDir = -1;        // 0 up, 1 down, 2 left, 3 right, -1 idle
@@ -98,8 +95,6 @@ public:
     virtual void setTempo(int deck, double tempo) = 0;
     virtual void setEq(int deck, int band, float db) = 0;
     virtual void setFilter(int deck, float v) = 0;
-    virtual void setChorus(int deck, float v) = 0;
-    virtual void setPhaser(int deck, float v) = 0;
     virtual void setReverb(int deck, float v) = 0;
     virtual void setDelay(int deck, float v) = 0;
     // Cheap atomic read for continuous control (avoids a full snapshot).

@@ -44,8 +44,6 @@ public:
     void setTempo(double tempo);
     void setEq(int band, float db);
     void setFilter(float v);
-    void setChorus(float v);
-    void setPhaser(float v);
     void setReverb(float v);
     void setDelay(float v);
     void setBpm(double b) { bpm_.store(b); }
@@ -73,8 +71,6 @@ public:
     float  volume() const { return volume_.load(); }
     float  eq(int band) const;
     float  filter() const { return filter_.load(); }
-    float  chorus() const { return chorus_.load(); }
-    float  phaser() const { return phaser_.load(); }
     float  reverb() const { return reverb_.load(); }
     float  delay() const { return delay_.load(); }
     double sampleRate() const { return sr_; }
@@ -127,8 +123,6 @@ private:
     std::atomic<float>  eqMid_{0.0f};
     std::atomic<float>  eqHigh_{0.0f};
     std::atomic<float>  filter_{0.0f};
-    std::atomic<float>  chorus_{0.0f};
-    std::atomic<float>  phaser_{0.0f};
     std::atomic<float>  reverb_{0.0f};
     std::atomic<float>  delay_{0.0f};
     std::atomic<double> bpm_{120.0};
