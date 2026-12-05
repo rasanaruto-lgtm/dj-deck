@@ -139,8 +139,10 @@ resonance, gentler cutoff) instead of sounding muted.
 (it snaps to the beat grid); tap **L2** / **R2** to close the loop. The length
 snaps to the nearest musical division — **1/8, 1/4, 1/2, 1, 2, 3 or 4 beats** —
 so it always stays in time; tap the same end button again to leave the loop.
-The physical right buttons are ordered **L1 L2 R2 R1** left-to-right, so R1 is
-the outer shoulder and R2 the inner one, matching this mapping.
+The looped section of the deck waveform is shown **inverted** (green background
+becomes black, the black waveform becomes green), so you can see exactly what is
+looping. The physical right buttons are ordered **L1 L2 R2 R1** left-to-right,
+so R1 is the outer shoulder and R2 the inner one, matching this mapping.
 
 **Slip roll (bottom-middle block, both decks):** hold **L3/R3** and push the
 stick to roll the audio **without moving the live playhead**: **up = 1/8 beat,

@@ -101,6 +101,7 @@ public:
     virtual void breakPress(double targetBpm) = 0;
     virtual void breakSetTarget(double targetBpm) = 0;
     virtual void breakRelease() = 0;
+    virtual void breakSlip(double beats) = 0; // 0 = return to normal break
 
     virtual void setVolume(int deck, float v) = 0;
     virtual void setTempo(int deck, double tempo) = 0;

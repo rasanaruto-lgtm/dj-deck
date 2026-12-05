@@ -479,6 +479,40 @@ void drawWave(SDL_Renderer* r, const DeckSnapshot& s, Rect wave, bool top) {
             SDL_RenderDrawLine(r, x, wave.y, x, wave.y + wave.h - 1);
         }
     }
+
+    // The L1/L2 (or R1/R2) loop is shown by inverting the waveform colours in
+    // that section: green background becomes black, the black peak body becomes
+    // green, and the dark-green outer peak stays dark green.
+    if (s.loopActive && s.loopEnd > s.loopStart) {
+        const double xa = cx + (s.loopStart - s.position) * pxPerSec;
+        const double xb = cx + (s.loopEnd - s.position) * pxPerSec;
+        int x0 = static_cast<int>(std::lround(xa));
+        int x1 = static_cast<int>(std::lround(xb));
+        const int rx0 = std::max(wave.x, x0);
+        const int rx1 = std::min(wave.x + wave.w - 1, x1);
+        if (xb >= wave.x && xa < wave.x + wave.w && rx1 >= rx0) {
+            const int lw = rx1 - rx0 + 1;
+            SDL_Rect clip{rx0, wave.y, lw, wave.h};
+            SDL_RenderSetClipRect(r, &clip);
+            fillRect(r, Rect{rx0, wave.y, lw, wave.h}, theme::text);
+            for (int x = rx0; x <= rx1; ++x) {
+                const int px = x - wave.x;
+                if (px < 0 || px >= wave.w) continue;
+                if (smooth[px] <= 0.0f && rmsPx[px] <= 0.0f) continue;
+                const int hPeak = std::max(1, static_cast<int>(smooth[px] * span));
+                const int hRms = static_cast<int>(rmsPx[px] * span);
+                setColor(r, theme::textDim);
+                if (top) SDL_RenderDrawLine(r, x, base, x, base - hPeak);
+                else     SDL_RenderDrawLine(r, x, base, x, base + hPeak);
+                if (hRms > 0) {
+                    setColor(r, theme::bg);
+                    if (top) SDL_RenderDrawLine(r, x, base, x, base - hRms);
+                    else     SDL_RenderDrawLine(r, x, base, x, base + hRms);
+                }
+            }
+            SDL_RenderSetClipRect(r, nullptr);
+        }
+    }
 }
 
 // Per-column waveform peak height (in pixels), used to decide which parts of the

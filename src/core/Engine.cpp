@@ -21,6 +21,7 @@ void Engine::loadBreaks(const std::string& dir) { breaks_.loadDirectory(dir); }
 void Engine::breakPress(double targetBpm) { breaks_.press(targetBpm); }
 void Engine::breakSetTarget(double targetBpm) { breaks_.setTargetBpm(targetBpm); }
 void Engine::breakRelease() { breaks_.release(); }
+void Engine::breakSlip(double beats) { breaks_.setSlip(beats); }
 
 Deck& Engine::deckRef(int index) { return index == 0 ? a_ : b_; }
 const Deck& Engine::deckRef(int index) const { return index == 0 ? a_ : b_; }

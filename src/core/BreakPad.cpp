@@ -308,6 +308,8 @@ void BreakPad::press(double targetBpm) {
         name_ = p->name;
         bpm_ = breakBpm;
     }
+    slipBeats_.store(0.0, std::memory_order_relaxed);
+    slipOn_ = false;
     active_.store(true);
     loading_.store(false);
     std::fprintf(stderr, "breaks: %s  %.1f bpm -> %.0f (rate %.2fx)\n",
@@ -328,6 +330,11 @@ double BreakPad::targetBpm() const {
 void BreakPad::release() {
     held_.store(false);
     loading_.store(false);
+    slipBeats_.store(0.0, std::memory_order_relaxed);
+}
+
+void BreakPad::setSlip(double beats) {
+    slipBeats_.store(std::max(0.0, beats), std::memory_order_relaxed);
 }
 
 void BreakPad::process(float* out, int frames, float gain) {
@@ -351,6 +358,21 @@ void BreakPad::process(float* out, int frames, float gain) {
     }
 
     const bool held = held_.load(std::memory_order_relaxed);
+    const double sb = slipBeats_.load(std::memory_order_relaxed);
+    const double srcBpm = bpm_ > 1.0 ? bpm_ : 120.0;
+    if (sb > 0.0) {
+        if (!slipOn_ || sb != slipBeatsCur_) {
+            slipStart_ = pos;
+            slipLen_ = sb * 60.0 / srcBpm * 48000.0;
+            if (slipLen_ > static_cast<double>(len) - slipStart_)
+                slipLen_ = static_cast<double>(len) - slipStart_;
+            if (slipLen_ < 8.0) slipLen_ = 8.0;
+            slipBeatsCur_ = sb;
+            slipOn_ = true;
+        }
+    } else {
+        slipOn_ = false;
+    }
     const float atk = 1.0f - std::exp(-1.0f / (0.005f * 48000.0f));
     const float rel = std::exp(-1.0f / (0.030f * 48000.0f));
 
@@ -364,8 +386,16 @@ void BreakPad::process(float* out, int frames, float gain) {
             break;
         }
 
-        const int i0 = static_cast<int>(pos);
-        const double frac = pos - i0;
+        double rp = pos;
+        if (slipOn_ && slipLen_ > 1.0) {
+            double d = pos - slipStart_;
+            if (d < 0.0) d = 0.0;
+            rp = slipStart_ + std::fmod(d, slipLen_);
+        }
+        int i0 = static_cast<int>(rp);
+        if (i0 < 0) i0 = 0;
+        if (i0 >= len) i0 = len - 1;
+        const double frac = rp - i0;
         const int i1 = (i0 + 1 < len) ? i0 + 1 : 0;
         const float l = static_cast<float>((*loop)[i0 * 2] * (1.0 - frac) +
                                            (*loop)[i1 * 2] * frac);

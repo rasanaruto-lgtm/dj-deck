@@ -41,6 +41,7 @@ public:
     void breakPress(double targetBpm) override;
     void breakSetTarget(double targetBpm) override;
     void breakRelease() override;
+    void breakSlip(double beats) override;
     void setVolume(int deck, float v) override;
     void setTempo(int deck, double tempo) override;
     void setEq(int deck, int band, float db) override;

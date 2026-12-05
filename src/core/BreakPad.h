@@ -30,6 +30,7 @@ public:
     void press(double targetBpm);
     void setTargetBpm(double targetBpm);
     void release();
+    void setSlip(double beats); // slip-roll the break; 0 returns to live
     void process(float* out, int frames, float gain);
 
     bool active() const { return active_.load(std::memory_order_relaxed); }
@@ -70,6 +71,11 @@ private:
     double ratio_ = 1.0;
     double readPos_ = 0.0;
     float env_ = 0.0f;
+    std::atomic<double> slipBeats_{0.0};
+    bool   slipOn_ = false;
+    double slipStart_ = 0.0;
+    double slipLen_ = 0.0;
+    double slipBeatsCur_ = 0.0;
 
     // UI-thread only (the Engine snapshot reads these on the UI thread).
     std::string name_;

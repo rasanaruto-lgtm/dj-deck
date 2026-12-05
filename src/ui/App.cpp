@@ -1164,7 +1164,20 @@ void App::applySticks() {
     } else {
         navigate(0, lx, ly);
     }
-    if (controlActive_[1]) {
+    auto breakSlipPad = [&](float x, float y) {
+        const float mag = std::max(std::fabs(x), std::fabs(y));
+        if (mag < 0.35f) { engine_->breakSlip(0.0); return; }
+        int dir;
+        if (std::fabs(x) > std::fabs(y)) dir = x > 0.0f ? 3 : 2;
+        else dir = y > 0.0f ? 0 : 1;
+        const double beats = dir == 0 ? 0.125 : dir == 2 ? 0.25
+                           : dir == 1 ? 0.5   : 1.0;
+        engine_->breakSlip(beats);
+    };
+
+    if (breakHeld_) {
+        breakSlipPad(rx, ry);
+    } else if (controlActive_[1]) {
         if (cursorBlock_[1] == kScratchBlock) scratchFlick(1, rx, ry);
         else if (cursorBlock_[1] == kFilterBlock) filterPad(1, rx, ry);
         else if (cursorBlock_[1] == kSlipBlock) slipPad(1, rx, ry);
