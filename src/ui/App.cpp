@@ -138,6 +138,7 @@ bool App::init() {
     }
 
     musicDir_ = baseDir + "assets/music";
+    engine_->loadBreaks(baseDir + "assets/breaks");
     refreshBrowser();
 
     return true;
