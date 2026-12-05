@@ -916,9 +916,9 @@ void App::resetBlock(int deck, int block) {
         case 3: eqDb_[deck][1] = 0.0f; engine_->setEq(deck, 1, 0.0f); break; // MID
         case 5: eqDb_[deck][0] = 0.0f; engine_->setEq(deck, 0, 0.0f); break; // LOW
         case 2:
-            faderV_[deck] = 0.0f;
+            faderV_[deck] = 1.0f;   // centre / unity, not silence
             muted_[deck] = false;
-            engine_->setVolume(deck, 0.0f);
+            engine_->setVolume(deck, 1.0f);
             break;
         case 4:
             engine_->setFilter(deck, 0.0f);
