@@ -137,7 +137,7 @@ DeckSnapshot Engine::deck(int index) const {
         s.breakActive = breaks_.active();
         s.breakLoading = breaks_.loading();
         s.breakCount = breaks_.count();
-        s.breakBpm = breaks_.bpm();
+        s.breakBpm = breaks_.targetBpm();
         s.breakName = breaks_.name();
     }
     return s;

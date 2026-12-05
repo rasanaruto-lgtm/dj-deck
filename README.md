@@ -30,8 +30,9 @@ packaged, armhf is untested (see [Building](#building)).
   strength shape it. See [Controls](#controls).
 - **Break pad** (deck B): hold **R3** on the block right of HIGH to loop a
   random jungle break from `assets/breaks`, tempo-matched to the last deck
-  that started playing. BPM comes from the filename or parent folder; playback
-  is varispeed (pitch follows, like pitching a break).
+  that started playing. BPM comes from the filename or parent folder; WAVs are
+  decoded natively and one is pre-decoded in the background, so pressing R3 is
+  instant. Playback is varispeed (pitch follows, like pitching a break).
 - **CUE** audition, **PLAY**, **SYNC** with octave folding (e.g. 70 -> 140 to
   match the other deck), and a recursive **track browser**.
 - Zero-latency **three-band master limiter** with a level meter that turns red
@@ -130,9 +131,11 @@ playing exactly in time.
 to loop a random file from `assets/breaks`; release to stop. The BPM is read
 from the filename or the parent folder (e.g. `Drum Loops/Apache 165.5/...`);
 170 is the fallback. It beatmatches to the **last deck that started playing** (or the
-other deck if that one is stopped, then 170), and keeps following it while held.
-Playback is varispeed, so the pitch follows like pitching a break. It plays on
-the master bus, independent of deck B.
+other deck if that one is stopped, then 170), and keeps following it while held;
+the pad shows the matched tempo. WAV breaks are decoded by a small native reader
+and one is prepared in the background, so R3 is instant and the UI does not
+freeze. Playback is varispeed, so the pitch follows like pitching a break. It
+plays on the master bus, independent of deck B.
 
 **Dub siren (deck A, block right of HIGH):** move the cursor onto **DUB** and
 press **L3** to arm it. Hold the stick:
@@ -300,7 +303,7 @@ aligned with jog nudge.
   tunable but currently one fixed set.
 - The dub siren is on deck A only for now; deck B's matching block is free.
 - The breaks pad is varispeed (pitch follows the tempo); keylocked breaks are a
-  possible follow-up.
+  possible follow-up. Non-WAV breaks fall back to ffmpeg in the background.
 - Jungle breaks are not included in the repo/release; drop them in
   `assets/breaks` with the BPM in the filename.
 - Some UI layout below the watch bar is still being iterated on the device.
