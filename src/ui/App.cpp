@@ -708,7 +708,7 @@ void App::onPadButton(int button, bool down) {
                 padL1_ = false;
             }
             break;
-        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // physical right outer = R1
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // physical right inner = R2
             if (down && startAltHeld_) { adjustBpm(1, 1); break; }
             if (browserOpen_) {
                 if (down)
@@ -717,10 +717,10 @@ void App::onPadButton(int button, bool down) {
                 break;
             }
             if (down) {
-                if (backHeld_) padR1_ = true;   // SELECT + R1: scrub deck B forward
-                else loopKey(1, false);         // plain R1: loop start B
+                if (backHeld_) padR2_ = true;   // SELECT + R2: scrub deck B forward
+                else loopKey(1, false);         // plain R2: loop start B
             } else {
-                padR1_ = false;
+                padR2_ = false;
             }
             break;
         case SDL_CONTROLLER_BUTTON_LEFTSTICK: { // L3: hold deck A control
@@ -782,14 +782,14 @@ void App::onPadAxis(int axis, int value) {
         padL2Prev_ = pressed;
         return;
     }
-    if (axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {  // physical right inner = R2
+    if (axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {  // physical right outer = R1
         const bool pressed = value > 16000;
-        if (pressed && !padR2Prev_) {
+        if (pressed && !padR1Prev_) {
             if (startAltHeld_) adjustBpm(1, -1);
             else if (!browserOpen_ && !backHeld_) loopKey(1, true); // loop end/exit B
         }
-        padR2_ = (!startAltHeld_ && backHeld_ && !browserOpen_) ? pressed : false;
-        padR2Prev_ = pressed;
+        padR1_ = (!startAltHeld_ && backHeld_ && !browserOpen_) ? pressed : false;
+        padR1Prev_ = pressed;
         return;
     }
 }
@@ -1333,8 +1333,8 @@ void App::draw() {
             if (!startAltHeld_ && backHeld_) { // SELECT + shoulders = scrub
                 if (padL1_) aDir = 1;  // L1 scrub deck A forward
                 if (padL2_) aDir = -1; // L2 scrub deck A back
-                if (padR1_) bDir = 1;  // R1 scrub deck B forward
-                if (padR2_) bDir = -1; // R2 scrub deck B back
+                if (padR2_) bDir = 1;  // R2 scrub deck B forward
+                if (padR1_) bDir = -1; // R1 scrub deck B back
             }
         }
         engine_->nudge(0, aDir);
@@ -1775,7 +1775,7 @@ void App::drawBrowser() {
         text_->tiny(st, 12, 28, white);
     } else {
         std::string hint =
-            std::string("UP/DOWN  A/B OPEN/LOAD  L1 BACK  R1 PAGE  X=SORT ") +
+            std::string("UP/DOWN  A/B OPEN/LOAD  L1 BACK  R2 PAGE  X=SORT ") +
             (browserSortBpm_ ? "BPM" : "NAME") +
             "  Y=ANALYZE ALL  SELECT+START=CLOSE";
         while (!hint.empty() && text_->tinyW(hint) > W - 24) hint.pop_back();

@@ -98,10 +98,10 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 | X | Sync deck B to deck A |
 | L1 | Deck A loop start; in the browser = go up a folder |
 | L2 | Deck A loop end / leave loop |
-| R1 | Deck B loop start (rightmost shoulder) |
-| R2 | Deck B loop end / leave loop (inner shoulder) |
+| R2 | Deck B loop start (inner shoulder) |
+| R1 | Deck B loop end / leave loop (outer shoulder) |
 | SELECT + L1/L2 | Scrub deck A forward / back |
-| SELECT + R1/R2 | Scrub deck B forward / back |
+| SELECT + R2/R1 | Scrub deck B forward / back |
 | D-pad Left | Mute/unmute deck A |
 | Y | Mute/unmute deck B |
 | SELECT + START | Tap: open / close the track browser; hold ~1.2 s: quit |
@@ -135,14 +135,16 @@ diagonal combines filter with delay or reverb. While holding a direction, click
 block. The fully closed low-pass and high-pass keep the track audible (a little
 resonance, gentler cutoff) instead of sounding muted.
 
-**Loops:** tap **L1** / **R1** at the playhead to set a loop start (exactly
-there — no beat-grid snap); tap **L2** / **R2** to close it. Only the length is
+**Loops:** tap **L1** / **R2** at the playhead to set a loop start (exactly
+there — no beat-grid snap); tap **L2** / **R1** to close it. Only the length is
 quantised, to the nearest normal division — **1/8, 1/4, 1/2, 1, 2, 3 or 4
 beats**; tap the same end button again to leave the loop.
 The looped section of the deck waveform is shown **inverted** (green background
 becomes black, the black waveform becomes green), so you can see exactly what is
-looping. The physical right buttons are ordered **L1 L2 R2 R1** left-to-right,
-so R1 is the outer shoulder and R2 the inner one, matching this mapping.
+looping. The physical right buttons are ordered **L1 L2 R2 R1** left-to-right.
+Deck B mirrors deck A: **L1's function (loop start, scrub forward, BPM +, page)
+is on R2** (the inner shoulder) and **L2's function (loop end/exit, scrub back,
+BPM −) is on R1** (the outer shoulder).
 
 **Slip roll (bottom-middle block, both decks):** hold **L3/R3** and push the
 stick to roll the audio **without moving the live playhead**: **up = 1/8 beat,
@@ -150,13 +152,13 @@ left = 1/4, down = 1/2, right = 1**. It keeps rolling while the button is held
 and the playhead keeps running underneath; release L3/R3 and playback jumps to
 where the track would be — the position is never lost.
 
-**Scrub:** hold **SELECT** and use **L1/L2** for deck A or **R1/R2** for deck B
+**Scrub:** hold **SELECT** and use **L1/L2** for deck A or **R2/R1** for deck B
 (the plain shoulders are loops now).
 
 **Track browser:** hold **SELECT** and press **START** (either order) to open or
 close it — a quick tap. Keeping both held for ~1.2 s quits the port. It opens in the last folder used (the music root initially). Folders
 are listed first, then tracks; a **.. BACK** row at the top (also **L1**) goes up
-a folder; **R1** jumps a page. **A/B** opens the highlighted folder or loads the
+a folder; **R2** jumps a page. **A/B** opens the highlighted folder or loads the
 highlighted track into deck A/B.
 
 Files show the BPM on the left. **X** toggles the sort between name and BPM;
@@ -212,8 +214,8 @@ out. The siren is a master voice: the deck A fader and crossfader do not affect
 it, only master gain and the limiter do. Deck B's equivalent block is still
 free.
 
-**Alt mode:** hold **START** and tap **L1/R1** to raise deck A/B BPM by 1, or
-**L2/R2** to lower it by 1. A manual trim disengages tempo sync on that deck.
+**Alt mode:** hold **START** and tap **L1/R2** to raise deck A/B BPM by 1, or
+**L2/R1** to lower it by 1. A manual trim disengages tempo sync on that deck.
 
 ### Keyboard (desktop)
 
