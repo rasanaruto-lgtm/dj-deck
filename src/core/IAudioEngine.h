@@ -30,10 +30,12 @@ struct DeckSnapshot {
     float eqLow  = 0.0f; // dB
     float eqMid  = 0.0f; // dB
     float eqHigh = 0.0f; // dB
-    float filter = 1.0f; // 0 = closed low-pass, 1 = open
+    float filter = 0.0f; // -1 = full low-pass, 0 = open, +1 = full high-pass
 
     bool scratching = false; // scratch gesture currently sounding
     int  scratchDir = 0;     // 0 up, 1 down, 2 left, 3 right
+
+    bool filterLocked = false; // UI latch on the filter block
 
     bool dubActive = false;  // dub siren sounding (deck A)
     int  dubDir = -1;        // 0 up, 1 down, 2 left, 3 right, -1 idle

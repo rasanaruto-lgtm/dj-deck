@@ -79,6 +79,15 @@ struct Biquad {
         normalize(c, 1.0 - cw, c, 1.0 + alpha, -2.0 * cw, 1.0 - alpha);
     }
 
+    void highpass(double sr, double f, double q) {
+        const double w0 = 2.0 * kPi * std::clamp(f, 20.0, sr * 0.45) / sr;
+        const double cw = std::cos(w0);
+        const double sw = std::sin(w0);
+        const double alpha = sw / (2.0 * q);
+        const double c  = (1.0 + cw) / 2.0;
+        normalize(c, -(1.0 + cw), c, 1.0 + alpha, -2.0 * cw, 1.0 - alpha);
+    }
+
     inline float process(float x, int ch) {
         const float y = b0 * x + z1[ch];
         z1[ch] = b1 * x - a1 * y + z2[ch];
@@ -87,14 +96,14 @@ struct Biquad {
     }
 };
 
-// Three fixed bands (low shelf / mid bell / high shelf) plus a sweepable
-// low-pass "filter" knob, all in series.
+// Three fixed bands (low shelf / mid bell / high shelf) plus a bipolar
+// sweepable filter: negative = low-pass, 0 = open, positive = high-pass.
 struct Equalizer {
-    Biquad low, mid, high, lpf;
+    Biquad low, mid, high, lpf, hpf;
     double sr = 48000.0;
-    float curLow = 0.0f, curMid = 0.0f, curHigh = 0.0f, curFilter = 1.0f;
+    float curLow = 0.0f, curMid = 0.0f, curHigh = 0.0f, curFilter = 0.0f;
     bool initialized = false;
-    bool lpfBypass = false; // filter fully open -> skip the low-pass entirely
+    bool filterBypass = true;
 
     void configure(double sampleRate) { sr = sampleRate; }
 
@@ -111,15 +120,26 @@ struct Equalizer {
             high.highShelf(sr, 4000.0, highDb);
             curHigh = highDb;
         }
+        filter = std::clamp(filter, -1.0f, 1.0f);
         if (!initialized || filter != curFilter) {
-            const bool wasBypass = lpfBypass;
+            const bool wasBypass = filterBypass;
+            const bool wasLP = curFilter < 0.0f;
             curFilter = filter;
-            lpfBypass = filter >= 0.999f;
-            if (!lpfBypass) {
-                if (wasBypass) lpf.reset(); // don't re-enter with stale state
-                const double t  = std::clamp(static_cast<double>(filter), 0.0, 1.0);
-                const double fc = 120.0 * std::pow(20000.0 / 120.0, t);
-                lpf.lowpass(sr, fc, 0.707);
+            filterBypass = std::fabs(filter) < 0.01f;
+            if (!filterBypass) {
+                if (filter < 0.0f) {
+                    if (wasBypass || !wasLP) lpf.reset();
+                    const double t = std::clamp(static_cast<double>(-filter), 0.0, 1.0);
+                    // 20 kHz open -> 80 Hz fully closed.
+                    const double fc = 20000.0 * std::pow(80.0 / 20000.0, t);
+                    lpf.lowpass(sr, fc, 0.707);
+                } else {
+                    if (wasBypass || wasLP) hpf.reset();
+                    const double t = std::clamp(static_cast<double>(filter), 0.0, 1.0);
+                    // 20 Hz open -> 10 kHz fully closed.
+                    const double fc = 20.0 * std::pow(10000.0 / 20.0, t);
+                    hpf.highpass(sr, fc, 0.707);
+                }
             }
         }
         initialized = true;
@@ -129,20 +149,22 @@ struct Equalizer {
         x = low.process(x, ch);
         x = mid.process(x, ch);
         x = high.process(x, ch);
-        if (!lpfBypass) x = lpf.process(x, ch);
+        if (!filterBypass)
+            x = (curFilter < 0.0f) ? lpf.process(x, ch) : hpf.process(x, ch);
         return x;
     }
 
     // True when the whole EQ chain is a no-op (all bands flat, filter open).
     bool neutral() const {
         return initialized && curLow == 0.0f && curMid == 0.0f &&
-               curHigh == 0.0f && lpfBypass;
+               curHigh == 0.0f && filterBypass;
     }
 
     void reset() {
-        low.reset(); mid.reset(); high.reset(); lpf.reset();
+        low.reset(); mid.reset(); high.reset(); lpf.reset(); hpf.reset();
         initialized = false;
-        lpfBypass = false;
+        filterBypass = true;
+        curFilter = 0.0f;
     }
 };
 

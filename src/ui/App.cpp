@@ -61,6 +61,9 @@ constexpr int kScratchBlock = 7;
 // Deck A's empty block right of HIGH is the dub siren pad.
 constexpr int kDubBlock = 1;
 
+// Centre block: bipolar low-pass / high-pass filter with an L3/R3 latch.
+constexpr int kFilterBlock = 4;
+
 }
 
 App::App() = default;
@@ -674,7 +677,27 @@ void App::toggleMute(int deck) {
                  muted_[deck] ? 1 : 0);
 }
 
+float App::stickX(int deck) const {
+    if (!pad_) return 0.0f;
+    const auto axis = deck == 0 ? SDL_CONTROLLER_AXIS_LEFTX
+                                : SDL_CONTROLLER_AXIS_RIGHTX;
+    const float v = SDL_GameControllerGetAxis(pad_, axis) / 32767.0f;
+    return std::fabs(v) < 0.15f ? 0.0f : v;
+}
+
 void App::toggleControl(int deck) {
+    // FILTER: holding the stick left/right and clicking the stick latches the
+    // filter and leaves control mode, so it survives releasing the stick.
+    if (controlActive_[deck] && cursorBlock_[deck] == kFilterBlock) {
+        const float x = stickX(deck);
+        if (std::fabs(x) > 0.15f) {
+            engine_->setFilter(deck, std::clamp(x, -1.0f, 1.0f));
+            filterLocked_[deck] = true;
+            controlActive_[deck] = false;
+            navLatch_[deck] = true;
+            return;
+        }
+    }
     // Leaving the dub pad must drop the gate so the siren releases.
     if (controlActive_[deck] && deck == 0 && cursorBlock_[deck] == kDubBlock)
         engine_->dubSirenRelease(0);
@@ -828,9 +851,6 @@ void App::applySticks() {
                 faderV_[deck] = std::clamp(faderV_[deck] + y * rate * dt, 0.0f, 2.0f);
                 engine_->setVolume(deck, faderV_[deck]);
             }
-        } else if (param == 4) {
-            const float f = engine_->filter(deck);
-            engine_->setFilter(deck, std::clamp(f + y * dt, 0.0f, 1.0f));
         } else {
             const float rate = 40.0f; // dB per second at full deflection
             const int band = param - 1;
@@ -855,6 +875,16 @@ void App::applySticks() {
                      deck == 0 ? 'A' : 'B', dir);
     };
 
+    // Bipolar filter: stick left = low-pass, centre = open, right = high-pass.
+    // Absolute position; L3/R3 while deflected latches it and leaves control.
+    auto filterPad = [&](int deck, float x) {
+        if (filterLocked_[deck]) {
+            if (std::fabs(x) <= 0.15f) return; // stay latched until touched
+            filterLocked_[deck] = false;       // moving the stick takes control
+        }
+        engine_->setFilter(deck, std::clamp(x, -1.0f, 1.0f));
+    };
+
     // Dub siren: continuous while the stick is held, release at centre.
     auto dubPad = [&](int deck, float x, float y) {
         if (deck != 0) return;
@@ -869,12 +899,14 @@ void App::applySticks() {
     if (controlActive_[0]) {
         if (cursorBlock_[0] == kDubBlock) dubPad(0, lx, ly);
         else if (cursorBlock_[0] == kScratchBlock) scratchFlick(0, lx, ly);
+        else if (cursorBlock_[0] == kFilterBlock) filterPad(0, lx);
         else adjust(0, ly);
     } else {
         navigate(0, lx, ly);
     }
     if (controlActive_[1]) {
         if (cursorBlock_[1] == kScratchBlock) scratchFlick(1, rx, ry);
+        else if (cursorBlock_[1] == kFilterBlock) filterPad(1, rx);
         else adjust(1, ry);
     } else {
         navigate(1, rx, ry);
@@ -1043,8 +1075,10 @@ void App::draw() {
 
     // One snapshot per deck per frame: the UI and sync logic share it, so the
     // audio thread sees minimal contention on the deck mutex.
-    const DeckSnapshot snapA = engine_->deck(0);
-    const DeckSnapshot snapB = engine_->deck(1);
+    DeckSnapshot snapA = engine_->deck(0);
+    DeckSnapshot snapB = engine_->deck(1);
+    snapA.filterLocked = filterLocked_[0];
+    snapB.filterLocked = filterLocked_[1];
     updateSync(snapA, snapB);
 
     // Diagnostics: opt-in only. The old unconditional log wrote to the SD card

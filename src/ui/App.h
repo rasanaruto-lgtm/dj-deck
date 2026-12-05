@@ -43,6 +43,7 @@ private:
     void draw();
     void toggleMute(int deck);
     void toggleControl(int deck);
+    float stickX(int deck) const;
     void adjustBpm(int deck, int delta);
     void stepBrowser(int delta);
     void updateBrowserNav();
@@ -103,6 +104,7 @@ private:
     bool controlActive_[2] = {false, false};
     bool navLatch_[2] = {false, false};
     bool muted_[2] = {false, false};
+    bool filterLocked_[2] = {false, false};
     float preMuteVol_[2] = {1.0f, 1.0f};
     unsigned int stickLastMs_ = 0;
 

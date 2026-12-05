@@ -152,6 +152,55 @@ void drawMetricCell(SDL_Renderer* r, P& p, Rect box, const char* label,
     }
 }
 
+// Filter block: stick left = low-pass, centre = open, right = high-pass.
+// The small padlock appears when the filter was latched with L3/R3.
+void drawFilterBlock(SDL_Renderer* r, P& p, Rect box, bool cursor, bool active,
+                     float filter, bool locked) {
+    const theme::Rgb face  = active ? theme::text : theme::panel;
+    const theme::Rgb fg    = active ? theme::bg : theme::text;
+    const theme::Rgb sub   = active ? theme::bg : theme::textDim;
+    const theme::Rgb track = active ? theme::textDim : theme::slider;
+
+    if (active) fillRect(r, Rect{box.x - 3, box.y - 3, box.w + 6, box.h + 6}, theme::text);
+    fillRect(r, box, face);
+    drawBorder(r, box, active ? theme::bg : theme::textDim);
+    if (cursor && !active) drawCursorBox(r, box);
+
+    const char* lbl = "FILTER";
+    const int lw = p.pixelW(lbl);
+    p.pixel(lbl, box.x + (box.w - lw) / 2, box.y + 3, sub);
+
+    const float f = std::clamp(filter, -1.0f, 1.0f);
+    const bool open = std::fabs(f) < 0.01f;
+    const char* val = open ? "OPEN" : (f < 0.0f ? "LP" : "HP");
+    const int vw = p.pixelW(val);
+    p.pixel(val, box.x + (box.w - vw) / 2, box.y + 24, fg);
+
+    const int barX = box.x + 8;
+    const int barY = box.y + box.h - 13;
+    const int barW = box.w - 16;
+    const int barH = 6;
+    fillRect(r, Rect{barX, barY, barW, barH}, track);
+    const int cxp = barX + barW / 2;
+    if (!open) {
+        const float norm = (f + 1.0f) * 0.5f;
+        const int hxp = barX + static_cast<int>(norm * (barW - 1));
+        const int x0 = std::min(cxp, hxp);
+        const int x1 = std::max(cxp, hxp);
+        if (x1 > x0) fillRect(r, Rect{x0, barY, x1 - x0, barH}, fg);
+    }
+    fillRect(r, Rect{cxp - 1, barY - 1, 2, barH + 2}, sub); // centre detent
+
+    if (locked) {
+        const int lx = box.x + box.w - 13, ly = box.y + 44;
+        fillRect(r, Rect{lx, ly + 3, 9, 7}, fg);      // body
+        fillRect(r, Rect{lx + 2, ly, 2, 4}, fg);      // shackle
+        fillRect(r, Rect{lx + 5, ly, 2, 4}, fg);
+        fillRect(r, Rect{lx + 2, ly - 1, 5, 2}, fg);
+        fillRect(r, Rect{lx + 4, ly + 5, 2, 3}, face); // keyhole
+    }
+}
+
 // Bipolar vertical volume fader. It is a two-row grid block: the active state
 // inverts the whole block; cursor state draws a black outline.
 void drawDeckFader(SDL_Renderer* r, P& p, Rect hit, float vol, bool cursor,
@@ -397,11 +446,9 @@ void drawDeck(SDL_Renderer* r, P& p, const DeckSnapshot& s, const DeckLayout& L,
               int idx, int cursorBlock, bool active, bool muted) {
     drawWave(r, s, L.wave, idx == 0);
 
-    char fbuf[8];
-    std::snprintf(fbuf, sizeof fbuf, "%.0f", s.filter * 100.0f);
-    const std::string values[4] = {fmtDb(s.eqLow), fmtDb(s.eqMid), fmtDb(s.eqHigh), fbuf};
-    const char* labels[4] = {"LOW", "MID", "HIGH", "FILTER"};
-    const float norms[4] = {normDb(s.eqLow), normDb(s.eqMid), normDb(s.eqHigh), s.filter};
+    const std::string values[3] = {fmtDb(s.eqLow), fmtDb(s.eqMid), fmtDb(s.eqHigh)};
+    const char* labels[3] = {"LOW", "MID", "HIGH"};
+    const float norms[3] = {normDb(s.eqLow), normDb(s.eqMid), normDb(s.eqHigh)};
 
     auto drawBlock = [&](Rect box, int block, int band) {
         const bool blockActive = active && cursorBlock == block;
@@ -426,7 +473,8 @@ void drawDeck(SDL_Renderer* r, P& p, const DeckSnapshot& s, const DeckLayout& L,
         drawBlock(L.cell[1], 1, -1); // deck B keeps this block free
     }
     drawBlock(L.cell[2], 3, 1);     // MID
-    drawBlock(L.cell[3], 4, 3);     // FILTER
+    drawFilterBlock(r, p, L.cell[3], !active && cursorBlock == 4,
+                    active && cursorBlock == 4, s.filter, s.filterLocked);
     drawBlock(L.footer[0], 5, 0);   // LOW
     drawBlock(L.footer[1], 6, -1);  // empty (future)
     drawScratchPad(r, p, L.footer[2],

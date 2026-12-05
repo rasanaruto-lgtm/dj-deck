@@ -117,7 +117,7 @@ private:
     std::atomic<float>  eqLow_{0.0f};
     std::atomic<float>  eqMid_{0.0f};
     std::atomic<float>  eqHigh_{0.0f};
-    std::atomic<float>  filter_{1.0f};
+    std::atomic<float>  filter_{0.0f};
     std::atomic<double> bpm_{120.0};
     std::atomic<int>    nudgeDir_{0};
 
@@ -129,7 +129,7 @@ private:
     bool   scratchRun_ = false;
     int    scratchDirRun_ = 0;
     double scratchT_ = 0.0;      // seconds elapsed in the gesture
-    double scratchDur_ = 0.0;    // gesture length (two beats)
+    double scratchDur_ = 0.0;    // gesture length (one beat)
     double scratchCycles_ = 1.0; // forward/back cycles
     double scratchSign_ = 1.0;   // +1 forward-first, -1 backward-first
     double scratchK_ = 2.2;      // peak rate modulation (scratch depth)

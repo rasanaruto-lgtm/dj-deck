@@ -252,7 +252,7 @@ void Deck::triggerScratch(int dir) {
     scratchReq_.store(dir, std::memory_order_relaxed);
 }
 
-// Configure a gesture from the current effective BPM. Two beats long, modelled
+// Configure a gesture from the current effective BPM. One beat long, modelled
 // on classic turntable techniques. Two beats (instead of one) gives the hand
 // time to move the same distance more slowly, which keeps the pitch rise
 // musical instead of shrill:
@@ -269,7 +269,7 @@ void Deck::beginScratch(int dir, double rate) {
     // not just the target tempo, so the gesture matches the deck's real BPM.
     double eff = bpm_.load(std::memory_order_relaxed) * rate;
     if (!(eff > 0.0)) eff = 120.0;
-    scratchDur_ = std::clamp(120.0 / eff, 0.35, 1.30); // two beats
+    scratchDur_ = std::clamp(60.0 / eff, 0.18, 0.65); // one beat
 
     switch (dir) {
         // Only the reverse baby still uses the sine loop (the user liked it);
@@ -282,15 +282,15 @@ void Deck::beginScratch(int dir, double rate) {
     scratchK_ = 1.5;
     scratchSnap_ = true;
     if (dir == 0) {
-        scratchAmp_ = std::clamp(0.22 * scratchDur_, 0.10, 0.28);
+        scratchAmp_ = std::clamp(0.22 * scratchDur_, 0.04, 0.16);
         scratchReleaseP_ = 0.74; // audible forward-back, then cut home
     } else if (dir == 1) {
-        scratchAmp_ = std::clamp(0.22 * scratchDur_, 0.08, 0.26);
+        scratchAmp_ = std::clamp(0.22 * scratchDur_, 0.04, 0.15);
         scratchReleaseP_ = 0.50; // one forward chirp, then cut home
     } else if (dir == 2) {
         scratchReleaseP_ = 0.50; // the perfect reverse half, then cut home
     } else {
-        scratchAmp_ = std::clamp(0.18 * scratchDur_, 0.08, 0.24);
+        scratchAmp_ = std::clamp(0.18 * scratchDur_, 0.03, 0.12);
         scratchReleaseP_ = 0.36; // one flare, half the old two-push pattern
     }
     scratchT_ = 0.0;
@@ -721,7 +721,7 @@ void Deck::setEq(int band, float db) {
     else eqHigh_.store(db);
 }
 
-void Deck::setFilter(float v) { filter_.store(std::clamp(v, 0.0f, 1.0f)); }
+void Deck::setFilter(float v) { filter_.store(std::clamp(v, -1.0f, 1.0f)); }
 
 DeckSnapshot Deck::snapshot() const {
     DeckSnapshot s;

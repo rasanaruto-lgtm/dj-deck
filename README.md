@@ -18,7 +18,8 @@ packaged, armhf is untested (see [Building](#building)).
   engaged when the tempo actually changes.
 - Background **beat analysis** (BPM + beat/downbeat grid) from a bundled port of
   brick-cdj's detector with kissfft.
-- Per-deck **low/mid/high EQ**, filter, and a **bipolar volume fader**.
+- Per-deck **low/mid/high EQ**, a **bipolar low-pass/high-pass filter**, and a
+  **bipolar volume fader**.
 - **Scratch pad**: one grid block is a performance pad. In control mode a stick
   flick fires a short, BPM-synced scratch, with a different motion per direction.
   The gesture reads around the playhead and cuts back to it, so the track stays
@@ -89,8 +90,8 @@ Runtime requirement: **`ffmpeg`** must be on the device. muOS ships
 | MENU | Quit |
 | Left stick | Deck A: move the grid cursor, or adjust the active block |
 | Right stick | Deck B: move the grid cursor, or adjust the active block |
-| L3 | Deck A: toggle cursor / control mode |
-| R3 | Deck B: toggle cursor / control mode |
+| L3 | Deck A: toggle cursor / control mode (on FILTER with the stick held: latch it) |
+| R3 | Deck B: toggle cursor / control mode (on FILTER with the stick held: latch it) |
 
 Each deck is a 3x3 grid: left column HIGH / MID / LOW, centre FILTER, right
 column the volume fader (spanning two rows), plus a **SCRATCH** pad in the
@@ -102,6 +103,11 @@ moves the highlight. Press **L3/R3** to enter **control mode** for that block:
 it inverts to black/bright green and the stick adjusts it. Press **L3/R3** again
 to return to cursor mode.
 
+**Filter (centre block):** the stick is absolute — **left = low-pass**,
+**centre = open**, **right = high-pass**. While holding the stick to a side,
+click **L3/R3** to latch the filter and leave control mode; a small padlock
+shows on the block. Move the stick on that block again to take control back.
+
 **Scratch pad (bottom-right block):** move the cursor onto **SCR** and press
 **L3/R3** to arm it, then flick the stick once per scratch:
 
@@ -112,7 +118,7 @@ to return to cursor mode.
 | Left | Reverse baby (back first) |
 | Right | Flare: one punchy forward push |
 
-The gesture is two beats at the current effective BPM. It plays the good scratch
+The gesture is one beat at the current effective BPM. It plays the good scratch
 motion, then cuts back to the live playhead under the fader, so the track keeps
 playing exactly in time.
 
@@ -203,8 +209,8 @@ src/
     Deck.cpp/.h            one turntable: decode, transport, cue, nudge, EQ,
                            gain, scratch gestures, dub siren mix
     DubSiren.cpp/.h        saw+sub siren, sine LFO, low-pass, tape echo, reverb
-    TimeStretcher.cpp/.h   streaming WSOLA (pitch-preserving tempo)
-    Equalizer.h            per-deck low/mid/high + filter
+    TimeStretcher.cpp/.h   streaming WSOLA 20 ms/40 ms (pitch-preserving tempo)
+    Equalizer.h            per-deck low/mid/high + bipolar LP/HP filter
     MasterLimiter.h        zero-latency 3-band + final peak limiter
     BeatGrid.h             beat/downbeat grid + BPM
     IAudioEngine.h         UI-facing interface + DeckSnapshot
@@ -233,8 +239,8 @@ BPM/beat analysis (`BrickBpm`) -> playback:
 
 - unsynced (tempo ~ 1.0) uses a direct read at the effective rate (1x or a small
   nudge bend), cheap and click-free;
-- synced / keylock uses the WSOLA `TimeStretcher` (tempo changes without pitch
-  shift).
+- synced / keylock uses the WSOLA `TimeStretcher` (20 ms hop / 40 ms grain;
+  tempo changes without pitch shift).
 
 Then per-deck EQ + gain, then `Engine` mixes both decks (equal-power
 crossfader, master gain), applies the three-band limiter, and hands the buffer
