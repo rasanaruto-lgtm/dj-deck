@@ -14,8 +14,9 @@ packaged, armhf is untested (see [Building](#building)).
 - Two independent decks, each decoding through the `ffmpeg` CLI
   (wav/mp3/flac/ogg/opus/m4a/aac/aiff/wma).
 - **Tempo sync** with CDJ-style **jog nudge**. Tiny drift/nudges use smooth
-  varispeed; real tempo changes use a **75%-overlap WSOLA keylock** (pitch
-  preserved). Loops and slips use the direct read so their timing stays exact.
+  varispeed; real tempo changes use the **Rubber Band Library** (the default
+  keylock engine in Mixxx: Faster/R2, pitch preserved). Loops and slips use the
+  direct read so their timing stays exact.
 - Background **beat analysis** (BPM + beat/downbeat grid) from a bundled port of
   brick-cdj's detector with kissfft.
 - Per-deck **low/mid/high EQ**, a **bipolar low-pass/high-pass filter** with a
@@ -284,7 +285,7 @@ src/
     Engine.cpp/.h          mixes two Decks, crossfader, master gain, limiter
     Deck.cpp/.h            one turntable: decode, transport, cue, nudge, EQ,
                            gain, scratch gestures, dub siren mix
-    TimeStretcher.cpp/.h   WSOLA 21 ms / 75% overlap keylock
+    TimeStretcher.cpp/.h   Rubber Band Library keylock (Faster/R2 engine)
     DubSiren.cpp/.h        saw+sub siren, sine LFO, low-pass, tape echo, reverb
     Equalizer.h            per-deck low/mid/high + bipolar LP/HP filter
     ModFx.h                per-deck tempo-synced delay + reverb
@@ -365,8 +366,10 @@ aligned with jog nudge.
 - The breaks pad is varispeed (pitch follows the tempo). Non-WAV breaks fall
   back to ffmpeg in the background. The device breaks folder was trimmed to the
   Programmed Loops set; the app loops whatever WAVs are left there.
-- Small tempo drift/nudges are varispeed; larger changes use the new WSOLA
-  keylock. Loops/slips bypass it for exact timing.
+- Small tempo drift/nudges are varispeed; larger changes use Rubber Band
+  keylock. Loops/slips bypass it for exact timing. Rubber Band's algorithmic
+  latency means the reported playhead can run slightly ahead of the audible
+  output during keylock; loops/slips use the direct path and stay exact.
 - The browser analyze-all runs at 22.05 kHz over 45 s segments with 3 workers;
   a large library still takes a little while, but it is background and can be
   cancelled. The persistent per-track cache (BPM + grid) makes sorting and deck

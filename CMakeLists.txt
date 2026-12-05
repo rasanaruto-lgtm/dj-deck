@@ -46,6 +46,7 @@ add_executable(dj_deck
   src/core/BreakPad.cpp
   src/core/Deck.cpp
   src/core/TimeStretcher.cpp
+  third_party/rubberband/single/RubberBandSingle.cpp
   src/core/DubSiren.cpp
   src/core/Engine.cpp
   src/decode/AudioFile.cpp
@@ -67,6 +68,7 @@ target_include_directories(dj_deck PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/third_party/kissfft"
   "${CMAKE_CURRENT_SOURCE_DIR}/third_party/kissfft/tools")
 target_compile_definitions(dj_deck PRIVATE SDL_MAIN_HANDLED kiss_fft_scalar=double)
+target_include_directories(dj_deck PRIVATE third_party/rubberband)
 target_link_libraries(dj_deck PRIVATE "${SDL2_LIB}" "${TTF_LIB}")
 
 # Ship the fonts next to the executable. Music is never copied: on a handheld it
